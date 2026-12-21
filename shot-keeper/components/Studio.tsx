@@ -57,6 +57,7 @@ const EYE_LABEL: Record<Eyes, string> = {
 
 export default function Studio() {
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [keyChecked, setKeyChecked] = useState(false);
   const [phase, setPhase] = useState<"empty" | "scanning" | "ready" | "running" | "stopped" | "done">("empty");
   const [shotCount, setShotCount] = useState(0);
   const [skipped, setSkipped] = useState(0);
@@ -85,6 +86,9 @@ export default function Studio() {
       })
       .catch(() => {
         // A failed status check is not proof the key is missing. The first series still asks Grok.
+      })
+      .finally(() => {
+        if (!cancelled) setKeyChecked(true);
       });
     return () => {
       cancelled = true;
@@ -256,17 +260,21 @@ export default function Studio() {
           </p>
         </div>
         <p className="status">
-          {configured == null
+          {!keyChecked
             ? "Проверяю ключ Grok"
-            : configured
+            : configured === true
               ? "Модель grok-4.7 подключена"
-              : "Ключ Grok ещё не задан: отбор идёт по резкости"}
+              : configured === false
+                ? "Ключ Grok ещё не задан: отбор идёт по резкости"
+                : "Ключ Grok не удалось проверить"}
           <br />
-          {configured == null
+          {!keyChecked
             ? "Отбор начнётся, когда проверка ключа закончится."
-            : configured
+            : configured === true
               ? "В модель уходит только уменьшенное превью серии. Оригинал остаётся у вас."
-              : "Пока ключа нет, кадры не уходят из браузера."}
+              : configured === false
+                ? "Пока ключа нет, кадры не уходят из браузера."
+                : "Отбор всё равно попробует Grok. Если ключа нет, дальше кадры останутся в браузере."}
         </p>
       </header>
 
@@ -358,7 +366,7 @@ export default function Studio() {
                     Остановить
                   </button>
                 ) : phase === "done" ? null : (
-                  <button className="primary" type="button" disabled={configured == null} onClick={() => void selectAll()}>
+                  <button className="primary" type="button" disabled={!keyChecked} onClick={() => void selectAll()}>
                     {phase === "stopped"
                       ? "Продолжить"
                       : configured === false
