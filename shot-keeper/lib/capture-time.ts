@@ -33,13 +33,15 @@ async function webpExif(file: Blob): Promise<Uint8Array | null> {
     const id = text(head, 0, 4);
     const size = new DataView(head.buffer).getUint32(4, true);
     const start = offset + 8;
-    const padded = size + (size & 1);
-    if (padded > file.size - start) return null;
+    const available = file.size - start;
+    if (size > available) return null;
     if (id === "EXIF" && size > 0 && size <= MAX_EXIF_BYTES) {
       const payload = new Uint8Array(await file.slice(start, start + size).arrayBuffer());
       return tiffFromExif(payload);
     }
-    offset = start + padded;
+    // The last chunk is sometimes stored without the even-size pad byte.
+    if ((size & 1) === 1 && available === size) return null;
+    offset = start + size + (size & 1);
   }
   return null;
 }

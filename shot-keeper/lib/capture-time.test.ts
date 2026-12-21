@@ -15,6 +15,8 @@ describe("webp capture time", () => {
     const looseB = await captureTime(ifd0Webp("e.webp", "2024:06:01 12:00:10"));
     assert.ok(looseA != null && looseB != null);
     assert.equal(looseB - looseA, 10_000);
+    const unpadded = await captureTime(webpMissingPad("f.webp", "2024:06:01 12:00:00"));
+    assert.equal(unpadded, first);
     assert.deepEqual(
       groupSeries([
         { index: 0, takenAt: first },
@@ -30,6 +32,16 @@ function webp(name: string, date?: string, jpegPrefix = false): File {
   const chunks = [chunk("VP8 ", new Uint8Array(32))];
   if (date) chunks.push(chunk("EXIF", exifPayload(date, jpegPrefix)));
   return new File([riff(chunks)], name, { type: "image/webp" });
+}
+
+function webpMissingPad(name: string, date: string): File {
+  const payload = exifPayload(date, false);
+  const odd = new Uint8Array(payload.length + (payload.length & 1 ? 0 : 1));
+  odd.set(payload);
+  const head = new Uint8Array(8);
+  head.set(new TextEncoder().encode("EXIF"), 0);
+  new DataView(head.buffer).setUint32(4, odd.length, true);
+  return new File([riff([chunk("VP8 ", new Uint8Array(32)), concat([head, odd])])], name, { type: "image/webp" });
 }
 
 function ifd0Webp(name: string, date: string): File {
