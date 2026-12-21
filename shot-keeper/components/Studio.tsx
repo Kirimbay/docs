@@ -1,7 +1,7 @@
 "use client";
 
-import exifr from "exifr";
 import { useEffect, useRef, useState } from "react";
+import { captureTime } from "../lib/capture-time";
 import type { Eyes } from "../lib/guard";
 import { chunkSeries, groupSeries } from "../lib/group";
 import { localPicks } from "../lib/local-rank";
@@ -461,14 +461,11 @@ function SeriesBlock({
 }
 
 async function readShot(file: File): Promise<Shot> {
-  const parsed = (await exifr.parse(file, ["DateTimeOriginal", "CreateDate", "DateTime"]).catch(() => undefined)) as
-    | Record<string, unknown>
-    | undefined;
   return {
     id: crypto.randomUUID(),
     file,
     name: file.name,
-    takenAt: readTime(parsed),
+    takenAt: await captureTime(file),
   };
 }
 
@@ -588,16 +585,6 @@ function editCaption(rotateDeg: number): string {
   const amount = Math.abs(rotateDeg).toFixed(1);
   const way = rotateDeg > 0 ? "по часовой" : "против часовой";
   return `Горизонт ${way} на ${amount}° · ${color}`;
-}
-
-function readTime(parsed: Record<string, unknown> | undefined): number | null {
-  const raw = parsed?.DateTimeOriginal ?? parsed?.CreateDate ?? parsed?.DateTime;
-  if (raw instanceof Date && !Number.isNaN(raw.getTime())) return raw.getTime();
-  if (typeof raw === "string") {
-    const time = Date.parse(raw);
-    return Number.isNaN(time) ? null : time;
-  }
-  return null;
 }
 
 function ru(count: number, one: string, few: string, many: string): string {
