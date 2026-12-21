@@ -39,14 +39,25 @@ export async function previewBlob(bitmap: ImageBitmap, maxEdge: number): Promise
   return toBlob(canvas, "image/jpeg", 0.86);
 }
 
+/** Fifteen previews at this size stay under the 4 MB request cap, including base64. */
+const MAX_MODEL_CHARS = 180_000;
+
 export async function modelDataUrl(bitmap: ImageBitmap): Promise<string> {
-  const canvas = drawFitted(bitmap, bitmap.width, bitmap.height, 0, false, 1024);
+  let edge = Math.min(1024, Math.max(bitmap.width, bitmap.height));
   let quality = 0.72;
-  let blob = await toBlob(canvas, "image/jpeg", quality);
-  while (blob.size > 220_000 && quality > 0.42) {
-    quality -= 0.08;
-    blob = await toBlob(canvas, "image/jpeg", quality);
+  let url = "";
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const canvas = drawFitted(bitmap, bitmap.width, bitmap.height, 0, false, edge);
+    url = await blobToDataUrl(await toBlob(canvas, "image/jpeg", quality));
+    if (url.length <= MAX_MODEL_CHARS) return url;
+    if (quality > 0.4) quality = Math.max(0.4, quality - 0.12);
+    else edge = Math.round(edge * 0.7);
+    if (edge < 240) break;
   }
+  return url;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = "";
   const stride = 0x8000;

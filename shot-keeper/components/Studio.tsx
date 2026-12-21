@@ -81,10 +81,10 @@ export default function Studio() {
     fetch("/api/select")
       .then((response) => (response.ok ? response.json() : null))
       .then((data: { configured?: boolean } | null) => {
-        if (!cancelled) setConfigured(Boolean(data?.configured));
+        if (!cancelled && data && typeof data.configured === "boolean") setConfigured(data.configured);
       })
       .catch(() => {
-        if (!cancelled) setConfigured(false);
+        // A failed status check is not proof the key is missing. The first series still asks Grok.
       });
     return () => {
       cancelled = true;
@@ -163,6 +163,12 @@ export default function Studio() {
         return;
       }
       if (ranked.halt === "no_key") grokOff = true;
+      if (ranked.halt === "rate") {
+        releasePrepared(prepared);
+        setError("Лимит серий за сутки. Эта серия не засчитана: «Продолжить» отправит её в Grok ещё раз.");
+        setPhase("stopped");
+        return;
+      }
       const chosen = new Set(ranked.picks);
       const view: SeriesView = {
         id: crypto.randomUUID(),
@@ -198,11 +204,6 @@ export default function Studio() {
       });
       setResults((current) => [...current, view]);
       resumeRef.current = index + 1;
-      if (ranked.halt === "rate") {
-        setError("Лимит серий за сутки. Уже отобранное остаётся на экране, остальное можно продолжить завтра.");
-        setPhase("stopped");
-        return;
-      }
       if (runId.current !== id) return;
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
@@ -261,9 +262,11 @@ export default function Studio() {
               ? "Модель grok-4.7 подключена"
               : "Ключ Grok ещё не задан: отбор идёт по резкости"}
           <br />
-          {configured
-            ? "В модель уходит только уменьшенное превью серии. Оригинал остаётся у вас."
-            : "Пока ключа нет, кадры не уходят из браузера."}
+          {configured == null
+            ? "Отбор начнётся, когда проверка ключа закончится."
+            : configured
+              ? "В модель уходит только уменьшенное превью серии. Оригинал остаётся у вас."
+              : "Пока ключа нет, кадры не уходят из браузера."}
         </p>
       </header>
 
@@ -355,7 +358,7 @@ export default function Studio() {
                     Остановить
                   </button>
                 ) : phase === "done" ? null : (
-                  <button className="primary" type="button" onClick={() => void selectAll()}>
+                  <button className="primary" type="button" disabled={configured == null} onClick={() => void selectAll()}>
                     {phase === "stopped"
                       ? "Продолжить"
                       : configured === false
@@ -608,8 +611,10 @@ function saveBlob(blob: Blob, name: string) {
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 function releasePrepared(frames: Prepared[]) {

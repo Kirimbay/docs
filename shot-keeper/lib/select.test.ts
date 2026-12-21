@@ -90,6 +90,19 @@ describe("series", () => {
       [0, 1, 2],
       [3, 4],
     ]);
+    assert.deepEqual(
+      groupSeries([
+        { index: 0, takenAt: 0 },
+        { index: 1, takenAt: null },
+        { index: 2, takenAt: 1000 },
+        { index: 3, takenAt: 20_000 },
+      ]),
+      [
+        [0, 2],
+        [3],
+        [1],
+      ],
+    );
     assert.deepEqual(localPicks([10, 40, 30]), [1, 2]);
     assert.deepEqual(localPicks([100, 20]), [0]);
     assert.deepEqual(chunkSeries([[0, 1, 2, 3, 4]], 2), [
