@@ -1,0 +1,44 @@
+export function isPhoto(file: File): boolean {
+  return /image\/(?:jpeg|png)/.test(file.type) || /\.(?:jpe?g|png)$/i.test(file.name);
+}
+
+export function sortPhotos(files: File[]): File[] {
+  return [...files].sort((a, b) =>
+    (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, "ru", {
+      numeric: true,
+    }),
+  );
+}
+
+export async function filesFromDrop(data: DataTransfer): Promise<File[]> {
+  const entries = [...data.items]
+    .filter((item) => item.kind === "file")
+    .map((item) => item.webkitGetAsEntry?.() ?? null)
+    .filter((entry): entry is FileSystemEntry => Boolean(entry));
+  if (entries.length === 0) return [...data.files];
+  const files: File[] = [];
+  for (const entry of entries) await walkEntry(entry, files);
+  return files;
+}
+
+async function walkEntry(entry: FileSystemEntry, files: File[]): Promise<void> {
+  if (entry.isFile) {
+    files.push(
+      await new Promise<File>((resolve, reject) => {
+        (entry as FileSystemFileEntry).file(resolve, reject);
+      }),
+    );
+    return;
+  }
+  if (!entry.isDirectory) return;
+  const reader = (entry as FileSystemDirectoryEntry).createReader();
+  const children: FileSystemEntry[] = [];
+  for (;;) {
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+    if (batch.length === 0) break;
+    children.push(...batch);
+  }
+  for (const child of children) await walkEntry(child, files);
+}
