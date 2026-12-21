@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Eyes } from "../lib/guard";
 import { chunkSeries, groupSeries } from "../lib/group";
 import { localPicks } from "../lib/local-rank";
-import { filesFromDrop, isPhoto, sortPhotos } from "./files";
+import { filesFromDrop, isPhoto, PHOTO_ACCEPT, sortPhotos } from "./files";
 import { decodeFile, measureBitmap, modelDataUrl, previewBlob, renderEdited, toBlob } from "./image";
 
 type Shot = {
@@ -103,7 +103,7 @@ export default function Studio() {
     const photos = sortPhotos(incoming.filter(isPhoto));
     const skippedCount = incoming.length - photos.length;
     if (photos.length === 0) {
-      setError("В папке нет JPEG и PNG. RAW это окно пока не открывает.");
+      setError("В папке нет кадров, которые можно открыть. RAW и HEIC это окно пока не берёт.");
       setSkipped(skippedCount);
       return;
     }
@@ -297,7 +297,7 @@ export default function Studio() {
             <div>
               <h2>{phase === "scanning" ? `Читаю время съёмки ${scanDone} из ${scanTotal}` : "Бросьте папку съёмки"}</h2>
               <p>
-                JPEG и PNG. Пауза больше 4 секунд начинает новую серию. Серия длиннее 15 кадров режется сама,
+                JPEG, PNG, WebP, AVIF, GIF и BMP. Пауза больше 4 секунд начинает новую серию. Серия длиннее 15 кадров режется сама,
                 вам её делить не нужно.
               </p>
               {phase === "scanning" ? (
@@ -325,7 +325,7 @@ export default function Studio() {
                     <input
                       className="file"
                       type="file"
-                      accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                      accept={PHOTO_ACCEPT}
                       multiple
                       aria-label="Выбрать кадры"
                       onChange={(event) => {
@@ -345,7 +345,7 @@ export default function Studio() {
                 <p>
                   {ru(shotCount, "кадр", "кадра", "кадров")} · {ru(seriesTotal, "серия", "серии", "серий")}
                   {picks ? ` · отобрано ${picks.toLocaleString("ru-RU")}` : ""}
-                  {skipped ? ` · пропущено ${skipped.toLocaleString("ru-RU")} не JPEG/PNG` : ""}
+                  {skipped ? ` · пропущено ${ru(skipped, "файл", "файла", "файлов")}` : ""}
                 </p>
                 {phase === "running" ? (
                   <p className="meta">

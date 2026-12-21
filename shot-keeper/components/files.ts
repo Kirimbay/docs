@@ -1,5 +1,24 @@
+const PHOTO_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+  "image/bmp",
+  "image/x-ms-bmp",
+]);
+
+const PHOTO_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "avif", "gif", "bmp"];
+
+export const PHOTO_ACCEPT = [
+  ...PHOTO_TYPES,
+  ...PHOTO_EXTENSIONS.map((extension) => `.${extension}`),
+].join(",");
+
 export function isPhoto(file: File): boolean {
-  return /image\/(?:jpeg|png)/.test(file.type) || /\.(?:jpe?g|png)$/i.test(file.name);
+  if (PHOTO_TYPES.has(file.type.toLowerCase())) return true;
+  const name = file.name.toLowerCase();
+  return PHOTO_EXTENSIONS.some((extension) => name.endsWith(`.${extension}`));
 }
 
 export function sortPhotos(files: File[]): File[] {
