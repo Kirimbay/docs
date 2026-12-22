@@ -1,21 +1,25 @@
 /** Bare file name, without its extension. A shared name grows the path until each token is unique and has no spaces. */
 export function listLabels(paths: string[]): string[] {
-  let labels = paths.map((path) => token(fileStem(path)));
-  for (let depth = 1; depth <= 24 && hasDuplicate(labels); depth += 1) {
+  const labels = paths.map((path) => token(fileStem(path)));
+  const depth = paths.map(() => 0);
+  const extended = paths.map(() => false);
+
+  for (let guard = 0; guard < 80; guard += 1) {
     const shared = counts(labels);
-    const next = paths.map((path, index) =>
-      (shared.get(labels[index]) ?? 0) > 1 ? (withFolders(path, depth, false) ?? labels[index]) : labels[index],
-    );
-    if (next.every((label, index) => label === labels[index])) break;
-    labels = next;
+    if (![...shared.values()].some((count) => count > 1)) break;
+    let changed = false;
+    for (let index = 0; index < labels.length; index += 1) {
+      if ((shared.get(labels[index]) ?? 0) < 2) continue;
+      const next = grow(paths[index], depth[index], extended[index], labels[index]);
+      if (!next) continue;
+      labels[index] = next.label;
+      depth[index] = next.depth;
+      extended[index] = next.extended;
+      changed = true;
+    }
+    if (!changed) break;
   }
-  if (hasDuplicate(labels)) {
-    labels = paths.map((path, index) =>
-      labels.filter((label) => label === labels[index]).length > 1
-        ? (withFolders(path, 24, true) ?? token(fileName(path)))
-        : labels[index],
-    );
-  }
+
   const seen = new Map<string, number>();
   return labels.map((label) => {
     const count = (seen.get(label) ?? 0) + 1;
@@ -24,8 +28,18 @@ export function listLabels(paths: string[]): string[] {
   });
 }
 
-function hasDuplicate(labels: string[]): boolean {
-  return new Set(labels).size !== labels.length;
+function grow(
+  path: string,
+  depth: number,
+  extended: boolean,
+  current: string,
+): { label: string; depth: number; extended: boolean } | null {
+  const wider = withFolders(path, depth + 1, extended);
+  if (wider && wider !== current) return { label: wider, depth: depth + 1, extended };
+  if (extended) return null;
+  const withExt = withFolders(path, Math.max(depth, 1), true) ?? token(fileName(path));
+  if (withExt === current) return null;
+  return { label: withExt, depth, extended: true };
 }
 
 function counts(values: string[]): Map<string, number> {

@@ -146,6 +146,14 @@ describe("series", () => {
       "day2/IMG_0001",
       "IMG_1008",
     ]);
+    const crossed = listLabels([
+      "other/day1/IMG_0001.jpg.tif",
+      "elsewhere/day1/IMG_0001.jpg.raw",
+      "other/day1/IMG_0001.jpg",
+      "other/day1/IMG_0001.webp",
+    ]);
+    assert.equal(new Set(crossed).size, crossed.length);
+    assert.equal(crossed.some((label) => label.includes("~")), false);
   });
 });
 
