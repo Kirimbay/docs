@@ -1,7 +1,7 @@
 import { normalizeSelection, type Selection } from "./guard";
 
 export const GROK_MODEL = "grok-4.7";
-const GROK_URL = "https://api.grok.com/v1/responses";
+const GROK_URL = "https://api.x.ai/v1/responses";
 
 export type GrokOutcome = {
   selection: Selection;
