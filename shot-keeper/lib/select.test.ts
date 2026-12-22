@@ -124,12 +124,21 @@ describe("series", () => {
     );
     assert.deepEqual(unlabeled.picks, [0]);
     assert.equal(unlabeled.frames[1].reason, "Этот кадр модель не подписала");
+
+    const barePick = normalizeSelection({ picks: [2], frames: [] }, 3, [1, 2, 3]);
+    assert.deepEqual(barePick.picks, [2]);
   });
 
   it("keeps a bare name until two files share it", () => {
     assert.deepEqual(listLabels(["a/IMG_1001.jpg", "b/IMG_1008.JPG"]), ["IMG_1001", "IMG_1008"]);
     assert.deepEqual(listLabels(["day1/IMG_0001.jpg", "day2/IMG_0001.webp"]), ["day1/IMG_0001", "day2/IMG_0001"]);
-    assert.deepEqual(listLabels(["roll/IMG_0001.jpg", "roll/IMG_0001.webp"]), ["IMG_0001.jpg", "IMG_0001.webp"]);
+    assert.deepEqual(listLabels(["roll/IMG_0001.jpg", "roll/IMG_0001.webp"]), ["roll/IMG_0001.jpg", "roll/IMG_0001.webp"]);
+    assert.deepEqual(listLabels(["card1/DCIM/IMG_0001.JPG", "card2/DCIM/IMG_0001.JPG"]), [
+      "card1/DCIM/IMG_0001",
+      "card2/DCIM/IMG_0001",
+    ]);
+    assert.deepEqual(listLabels(["Day 1/IMG_0001.jpg", "Day 2/IMG_0001.jpg"]), ["Day_1/IMG_0001", "Day_2/IMG_0001"]);
+    assert.equal(listLabels(["Day 1/IMG_0001.jpg", "Day 2/IMG_0001.jpg"]).join(" ").split(" ").length, 2);
   });
 });
 

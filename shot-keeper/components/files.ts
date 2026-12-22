@@ -21,12 +21,15 @@ export function isPhoto(file: File): boolean {
   return PHOTO_EXTENSIONS.some((extension) => name.endsWith(`.${extension}`));
 }
 
+const droppedPaths = new WeakMap<File, string>();
+
+/** Folder path from a picker, or from a dropped directory. Chrome leaves webkitRelativePath empty on a drop. */
+export function photoPath(file: File): string {
+  return droppedPaths.get(file) || file.webkitRelativePath || file.name;
+}
+
 export function sortPhotos(files: File[]): File[] {
-  return [...files].sort((a, b) =>
-    (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, "ru", {
-      numeric: true,
-    }),
-  );
+  return [...files].sort((a, b) => photoPath(a).localeCompare(photoPath(b), "ru", { numeric: true }));
 }
 
 export async function filesFromDrop(data: DataTransfer): Promise<File[]> {
@@ -44,7 +47,11 @@ async function walkEntry(entry: FileSystemEntry, files: File[]): Promise<void> {
   if (entry.isFile) {
     files.push(
       await new Promise<File>((resolve, reject) => {
-        (entry as FileSystemFileEntry).file(resolve, reject);
+        (entry as FileSystemFileEntry).file((file) => {
+          const path = entry.fullPath.replace(/^\/+/, "");
+          if (path) droppedPaths.set(file, path);
+          resolve(file);
+        }, reject);
       }),
     );
     return;

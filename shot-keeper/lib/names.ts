@@ -1,18 +1,37 @@
-/** Bare file name, without its extension. A shared name keeps the folder, then the extension. */
+/** Bare file name, without its extension. A shared name grows the path until each token is unique and has no spaces. */
 export function listLabels(paths: string[]): string[] {
-  const bare = paths.map((path) => fileStem(path));
-  const bareCounts = counts(bare);
-  const widened = paths.map((path, index) =>
-    (bareCounts.get(bare[index]) ?? 0) > 1 ? folderStem(path) : bare[index],
-  );
-  const wideCounts = counts(widened);
-  return paths.map((path, index) => ((wideCounts.get(widened[index]) ?? 0) > 1 ? fileName(path) : widened[index]));
+  let labels = paths.map((path) => token(fileStem(path)));
+  for (let depth = 1; depth <= 24 && hasDuplicate(labels); depth += 1) {
+    const next = paths.map((path, index) => withFolders(path, depth, false) ?? labels[index]);
+    if (next.every((label, index) => label === labels[index])) break;
+    labels = next;
+  }
+  if (hasDuplicate(labels)) {
+    labels = paths.map((path, index) =>
+      labels.filter((label) => label === labels[index]).length > 1
+        ? (withFolders(path, 24, true) ?? token(fileName(path)))
+        : labels[index],
+    );
+  }
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    const count = (seen.get(label) ?? 0) + 1;
+    seen.set(label, count);
+    return count === 1 ? label : `${label}~${count}`;
+  });
 }
 
-function counts(values: string[]): Map<string, number> {
-  const tally = new Map<string, number>();
-  for (const value of values) tally.set(value, (tally.get(value) ?? 0) + 1);
-  return tally;
+function hasDuplicate(labels: string[]): boolean {
+  return new Set(labels).size !== labels.length;
+}
+
+function withFolders(path: string, depth: number, keepExtension: boolean): string | null {
+  const parts = path.split(/[/\\]/).filter(Boolean);
+  const file = parts.pop();
+  if (!file || parts.length === 0) return null;
+  const name = keepExtension ? file : stripExtension(file);
+  const folders = parts.slice(-depth).map(token);
+  return `${folders.join("/")}/${token(name)}`;
 }
 
 function fileName(path: string): string {
@@ -21,16 +40,14 @@ function fileName(path: string): string {
 }
 
 function fileStem(path: string): string {
-  const base = fileName(path);
+  return stripExtension(fileName(path));
+}
+
+function stripExtension(base: string): string {
   const dot = base.lastIndexOf(".");
   return dot > 0 ? base.slice(0, dot) : base;
 }
 
-function folderStem(path: string): string {
-  const parts = path.split(/[/\\]/).filter(Boolean);
-  const file = parts.pop() ?? path;
-  const dot = file.lastIndexOf(".");
-  const bare = dot > 0 ? file.slice(0, dot) : file;
-  const folder = parts.pop();
-  return folder ? `${folder}/${bare}` : bare;
+function token(value: string): string {
+  return value.replace(/\s+/g, "_");
 }

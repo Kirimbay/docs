@@ -6,7 +6,7 @@ import type { Eyes, Subject } from "../lib/guard";
 import { chunkSeries, groupSeries } from "../lib/group";
 import { localPicks } from "../lib/local-rank";
 import { listLabels } from "../lib/names";
-import { filesFromDrop, isPhoto, PHOTO_ACCEPT, sortPhotos } from "./files";
+import { filesFromDrop, isPhoto, PHOTO_ACCEPT, photoPath, sortPhotos } from "./files";
 import { decodeFile, measureSharpness, modelDataUrl, previewObjectUrl } from "./image";
 
 type Shot = {
@@ -464,7 +464,7 @@ async function readShot(file: File): Promise<Shot> {
   return {
     id: crypto.randomUUID(),
     file,
-    name: file.webkitRelativePath || file.name,
+    name: photoPath(file),
     takenAt: await captureTime(file),
   };
 }

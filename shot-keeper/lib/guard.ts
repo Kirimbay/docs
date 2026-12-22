@@ -172,7 +172,12 @@ export function normalizeSelection(raw: unknown, count: number, _sharpness: numb
   }
 
   const preferred = preferKeepers(notes, requested);
-  const picks = preferred.picks.length > 0 ? preferred.picks : [0].filter((index) => index < count);
+  const picks =
+    preferred.picks.length > 0
+      ? preferred.picks
+      : requested.length > 0
+        ? requested
+        : [0].filter((index) => index < count);
 
   for (let index = 0; index < count; index += 1) {
     if (!seen.has(index)) {
