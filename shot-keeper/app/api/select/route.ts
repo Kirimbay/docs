@@ -67,9 +67,11 @@ export async function POST(request: Request): Promise<Response> {
       frames: outcome.selection.frames,
       picks: outcome.selection.picks,
       adjusted: outcome.selection.adjusted,
+      notice: outcome.selection.notice,
       usage: outcome.usage,
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === "rate") return json({ error: "rate" }, 429);
     return json({ error: "upstream", model: GROK_MODEL }, 502);
   }
 }

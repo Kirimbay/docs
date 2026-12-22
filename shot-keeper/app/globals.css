@@ -154,6 +154,30 @@ button:disabled { cursor: wait; opacity: 0.65; }
 
 .toolbar p { margin: 0; color: var(--muted); }
 
+.picked-list { margin: 0 0 22px; }
+
+.picked-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.picked-head p { margin: 0; }
+
+.picked-list textarea {
+  width: 100%;
+  min-height: 88px;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: #fffdf8;
+  color: var(--ink);
+  font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 label.primary,

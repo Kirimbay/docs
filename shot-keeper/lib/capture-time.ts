@@ -63,11 +63,8 @@ function readTime(parsed: Record<string, unknown> | undefined): number | null {
   const raw =
     parsed?.DateTimeOriginal ??
     parsed?.CreateDate ??
-    parsed?.DateTimeDigitized ??
     parsed?.["36867"] ??
-    parsed?.[36867] ??
-    parsed?.DateTime ??
-    parsed?.ModifyDate;
+    parsed?.[36867];
   if (raw instanceof Date && !Number.isNaN(raw.getTime())) return raw.getTime();
   if (typeof raw === "string") {
     const time = Date.parse(raw.replace(/^(\d{4}):(\d{2}):(\d{2})/, "$1-$2-$3"));

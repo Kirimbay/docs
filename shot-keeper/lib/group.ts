@@ -23,7 +23,7 @@ export function groupSeries(frames: TimedFrame[], gapMs = 4000): number[][] {
     else groups[groups.length - 1].push(frame.index);
     previousAt = takenAt;
   }
-  if (undated.length > 0) groups.push(undated.map((frame) => frame.index));
+  for (const frame of undated) groups.push([frame.index]);
   return groups;
 }
 

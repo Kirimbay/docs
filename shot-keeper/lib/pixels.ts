@@ -1,22 +1,3 @@
-/** Small, fixed grade. Strong enough to see, light enough to still look like the file. */
-export const SATURATION = 1.1;
-export const CONTRAST = 1.07;
-
-function clamp8(value: number): number {
-  return Math.max(0, Math.min(255, Math.round(value)));
-}
-
-export function gradePixel(r: number, g: number, b: number): [number, number, number] {
-  let red = (r - 128) * CONTRAST + 128;
-  let green = (g - 128) * CONTRAST + 128;
-  let blue = (b - 128) * CONTRAST + 128;
-  const luma = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  red = luma + (red - luma) * SATURATION;
-  green = luma + (green - luma) * SATURATION;
-  blue = luma + (blue - luma) * SATURATION;
-  return [clamp8(red), clamp8(green), clamp8(blue)];
-}
-
 export function sharpnessScore(
   width: number,
   height: number,

@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { captureTime } from "../lib/capture-time";
-import type { Eyes } from "../lib/guard";
+import type { Eyes, Subject } from "../lib/guard";
 import { chunkSeries, groupSeries } from "../lib/group";
 import { localPicks } from "../lib/local-rank";
 import { filesFromDrop, isPhoto, PHOTO_ACCEPT, sortPhotos } from "./files";
-import { decodeFile, measureBitmap, modelDataUrl, previewBlob, renderEdited, toBlob } from "./image";
+import { decodeFile, measureSharpness, modelDataUrl } from "./image";
 
 type Shot = {
   id: string;
@@ -18,21 +18,17 @@ type Shot = {
 type Prepared = {
   shot: Shot;
   sharpness: number;
-  applyRotate: number;
   modelImage: string;
-  originalUrl: string;
-  editedUrl: string;
+  previewUrl: string;
 };
 
 type PickView = {
   id: string;
-  file: File;
   name: string;
   sharpness: number;
-  applyRotate: number;
-  originalUrl: string;
-  editedUrl: string;
+  previewUrl: string;
   eyes: Eyes;
+  subject: Subject;
   reason: string;
 };
 
@@ -45,7 +41,7 @@ type SeriesView = {
   mode: "grok" | "local";
   usage: { input: number; output: number } | null;
   picks: PickView[];
-  rest: { name: string; reason: string; eyes: Eyes }[];
+  rest: { name: string; reason: string; eyes: Eyes; subject: Subject }[];
 };
 
 const EYE_LABEL: Record<Eyes, string> = {
@@ -68,7 +64,7 @@ export default function Studio() {
   const [results, setResults] = useState<SeriesView[]>([]);
   const [error, setError] = useState("");
   const [over, setOver] = useState(false);
-  const [showOriginal, setShowOriginal] = useState<Record<string, boolean>>({});
+  const [copied, setCopied] = useState(false);
   const shotsRef = useRef<Shot[]>([]);
   const planRef = useRef<number[][]>([]);
   const resumeRef = useRef(0);
@@ -96,6 +92,7 @@ export default function Studio() {
   }, []);
 
   const picks = results.reduce((sum, series) => sum + series.picks.length, 0);
+  const pickedList = results.flatMap((series) => series.picks.map((pick) => stem(pick.name))).join(" ");
   const busy = phase === "scanning" || phase === "running";
 
   async function ingest(incoming: File[]) {
@@ -111,7 +108,7 @@ export default function Studio() {
     setError("");
     setSkipped(skippedCount);
     setResults([]);
-    setShowOriginal({});
+    setCopied(false);
     setPhase("scanning");
     setScanDone(0);
     setScanTotal(photos.length);
@@ -188,22 +185,24 @@ export default function Studio() {
       prepared.forEach((frame, frameIndex) => {
         const note = ranked.notes[frameIndex];
         if (chosen.has(frameIndex)) {
-          urlsRef.current.push(frame.originalUrl, frame.editedUrl);
+          urlsRef.current.push(frame.previewUrl);
           view.picks.push({
             id: frame.shot.id,
-            file: frame.shot.file,
             name: frame.shot.name,
             sharpness: frame.sharpness,
-            applyRotate: frame.applyRotate,
-            originalUrl: frame.originalUrl,
-            editedUrl: frame.editedUrl,
+            previewUrl: frame.previewUrl,
             eyes: note.eyes,
+            subject: note.subject,
             reason: note.reason,
           });
         } else {
-          URL.revokeObjectURL(frame.originalUrl);
-          URL.revokeObjectURL(frame.editedUrl);
-          view.rest.push({ name: frame.shot.name, reason: note.reason, eyes: note.eyes });
+          URL.revokeObjectURL(frame.previewUrl);
+          view.rest.push({
+            name: frame.shot.name,
+            reason: note.reason,
+            eyes: note.eyes,
+            subject: note.subject,
+          });
         }
       });
       setResults((current) => [...current, view]);
@@ -233,20 +232,9 @@ export default function Studio() {
     setShotCount(0);
     setSeriesTotal(0);
     setSkipped(0);
-    setShowOriginal({});
+    setCopied(false);
     setError("");
     setPhase("empty");
-  }
-
-  async function download(pick: PickView) {
-    const bitmap = await decodeFile(pick.file);
-    try {
-      const canvas = renderEdited(bitmap, bitmap.width, bitmap.height, pick.applyRotate, true);
-      const blob = await toBlob(canvas, "image/jpeg", 0.92);
-      saveBlob(blob, renamed(pick.name));
-    } finally {
-      bitmap.close();
-    }
   }
 
   return (
@@ -255,8 +243,8 @@ export default function Studio() {
         <div>
           <h1 className="mark">Кадр</h1>
           <p className="lede">
-            Вся съёмка целиком, хоть десять тысяч кадров. Они сами собираются в серии по времени,
-            и из каждой остаются один или два.
+            Вся съёмка целиком. Из каждой серии остаются один или два кадра: резкие, с открытыми
+            глазами главных героев и без смаза от выдержки. Итог — имена файлов через пробел.
           </p>
         </div>
         <p className="status">
@@ -265,15 +253,15 @@ export default function Studio() {
             : configured === true
               ? "Модель grok-4.7 подключена"
               : configured === false
-                ? "Ключ Grok ещё не задан: отбор идёт по резкости"
+                ? "Ключ Grok ещё не задан: отбор только по резкости"
                 : "Ключ Grok не удалось проверить"}
           <br />
           {!keyChecked
             ? "Отбор начнётся, когда проверка ключа закончится."
             : configured === true
-              ? "В модель уходит только уменьшенное превью серии. Оригинал остаётся у вас."
+              ? "Файлы не правятся. В модель уходит только уменьшенное превью."
               : configured === false
-                ? "Пока ключа нет, кадры не уходят из браузера."
+                ? "Пока ключа нет, глаза и смаз не проверяются. Кадры не уходят из браузера."
                 : "Отбор всё равно попробует Grok. Если ключа нет, дальше кадры останутся в браузере."}
         </p>
       </header>
@@ -379,15 +367,27 @@ export default function Studio() {
                 </button>
               </div>
             </div>
+            {phase === "done" && pickedList ? (
+              <div className="picked-list">
+                <div className="picked-head">
+                  <p>Итог отбора</p>
+                  <button
+                    className="ghost"
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(pickedList).then(() => {
+                        setCopied(true);
+                      });
+                    }}
+                  >
+                    {copied ? "Скопировано" : "Скопировать"}
+                  </button>
+                </div>
+                <textarea readOnly value={pickedList} aria-label="Имена отобранных файлов через пробел, без расширения" />
+              </div>
+            ) : null}
             {results.map((series) => (
-              <SeriesBlock
-                key={series.id}
-                series={series}
-                total={seriesTotal}
-                showOriginal={showOriginal}
-                onToggleOriginal={(id) => setShowOriginal((current) => ({ ...current, [id]: !current[id] }))}
-                onDownload={(pick) => void download(pick)}
-              />
+              <SeriesBlock key={series.id} series={series} total={seriesTotal} />
             ))}
           </>
         )}
@@ -396,27 +396,16 @@ export default function Studio() {
   );
 }
 
-function SeriesBlock({
-  series,
-  total,
-  showOriginal,
-  onToggleOriginal,
-  onDownload,
-}: {
-  series: SeriesView;
-  total: number;
-  showOriginal: Record<string, boolean>;
-  onToggleOriginal: (id: string) => void;
-  onDownload: (pick: PickView) => void;
-}) {
-  const peak = Math.max(...series.picks.map((pick) => pick.sharpness), 1);
+function SeriesBlock({ series, total }: { series: SeriesView; total: number }) {
   const closedPick = series.picks.some((pick) => pick.eyes === "closed");
+  const smearedPick = series.picks.some((pick) => pick.subject === "smeared" || pick.subject === "soft");
   return (
     <article className="series">
       <h2>{total > 1 ? `Серия ${series.index + 1}` : "Серия"}</h2>
       <p className="summary">{series.summary}</p>
       {series.notice ? <p className="notice">{series.notice}</p> : null}
       {closedPick ? <p className="notice">На отобранном кадре глаза закрыты: открытого дубля в серии нет.</p> : null}
+      {smearedPick ? <p className="notice">На отобранном кадре герой смазан или не в фокусе: чистого дубля нет.</p> : null}
       <p className="meta">
         {series.frameCount} кадров · {series.mode === "grok" ? "Grok 4.7" : "Локальная оценка, без Grok"}
         {series.usage ? ` · вход ${series.usage.input} · выход ${series.usage.output}` : ""}
@@ -425,24 +414,15 @@ function SeriesBlock({
         {series.picks.map((pick) => (
           <figure key={pick.id} className="card keep">
             <div className="mat">
-              <img src={showOriginal[pick.id] ? pick.originalUrl : pick.editedUrl} alt={pick.name} />
+              <img src={pick.previewUrl} alt={pick.name} />
             </div>
             <figcaption className="body">
-              <h3>{pick.name}</h3>
+              <h3>{stem(pick.name)}</h3>
               <p className="reason">{pick.reason}</p>
               <span className={`eyes ${pick.eyes}`}>{EYE_LABEL[pick.eyes]}</span>
-              <div className="bar" aria-hidden="true">
-                <span style={{ width: `${Math.max(8, (pick.sharpness / peak) * 100)}%` }} />
-              </div>
-              <p className="caption">{showOriginal[pick.id] ? "Как снято" : editCaption(pick.applyRotate)}</p>
-              <div className="row">
-                <button className="primary" type="button" onClick={() => onDownload(pick)}>
-                  Скачать JPEG
-                </button>
-                <button className="texty" type="button" onClick={() => onToggleOriginal(pick.id)}>
-                  {showOriginal[pick.id] ? "Показать правку" : "Как снято"}
-                </button>
-              </div>
+              {pick.subject === "smeared" || pick.subject === "soft" ? (
+                <span className="eyes closed">{pick.subject === "smeared" ? "смаз от выдержки" : "герой не в фокусе"}</span>
+              ) : null}
             </figcaption>
           </figure>
         ))}
@@ -451,7 +431,9 @@ function SeriesBlock({
         <ul className="rest-names">
           {series.rest.map((frame, index) => (
             <li key={`${frame.name}-${index}`}>
-              {frame.name} — {EYE_LABEL[frame.eyes]}. {frame.reason}
+              {stem(frame.name)} — {EYE_LABEL[frame.eyes]}
+              {frame.subject === "smeared" ? ", смаз от выдержки" : frame.subject === "soft" ? ", не в фокусе" : ""}.{" "}
+              {frame.reason}
             </li>
           ))}
         </ul>
@@ -473,25 +455,13 @@ async function prepareShot(shot: Shot, withModel: boolean): Promise<Prepared | n
   try {
     const bitmap = await decodeFile(shot.file);
     try {
-      const measured = measureBitmap(bitmap);
-      const original = await previewBlob(bitmap, 1100);
-      const editedCanvas = renderEdited(
-        bitmap,
-        bitmap.width,
-        bitmap.height,
-        measured.applyRotate,
-        true,
-        1100,
-      );
-      const edited = await toBlob(editedCanvas, "image/jpeg", 0.86);
+      const sharpness = measureSharpness(bitmap);
       const modelImage = withModel ? await modelDataUrl(bitmap) : "";
       return {
         shot,
-        sharpness: measured.sharpness,
-        applyRotate: measured.applyRotate,
+        sharpness,
         modelImage,
-        originalUrl: URL.createObjectURL(original),
-        editedUrl: URL.createObjectURL(edited),
+        previewUrl: URL.createObjectURL(shot.file),
       };
     } finally {
       bitmap.close();
@@ -505,7 +475,7 @@ type Ranked = {
   mode: "grok" | "local";
   summary: string;
   notice: string;
-  notes: { eyes: Eyes; reason: string }[];
+  notes: { eyes: Eyes; subject: Subject; reason: string }[];
   picks: number[];
   usage: { input: number; output: number } | null;
   halt: "rate" | "no_key" | null;
@@ -514,6 +484,9 @@ type Ranked = {
 async function rankSeries(members: Prepared[], configured: boolean | null): Promise<Ranked> {
   const local = localRank(members);
   if (configured === false) return local;
+  if (members.some((frame) => frame.modelImage === "")) {
+    return { ...local, notice: "Превью не собралось. Выбраны самые резкие кадры, глаза и смаз не проверены." };
+  }
   try {
     const response = await fetch("/api/select", {
       method: "POST",
@@ -529,7 +502,8 @@ async function rankSeries(members: Prepared[], configured: boolean | null): Prom
       picks?: number[];
       adjusted?: boolean;
       usage?: { input: number; output: number } | null;
-      frames?: Array<{ index: number; eyes: Eyes; reason: string }>;
+      notice?: string;
+      frames?: Array<{ index: number; eyes: Eyes; subject?: Subject; reason: string }>;
     } | null;
     if (data?.error === "no_key") return { ...local, halt: "no_key" };
     if (data?.error === "rate" || response.status === 429) return { ...local, halt: "rate" };
@@ -539,20 +513,20 @@ async function rankSeries(members: Prepared[], configured: boolean | null): Prom
     const notes = members.map((_, index) => {
       const found = data.frames?.find((frame) => frame.index === index);
       return found
-        ? { eyes: found.eyes, reason: found.reason }
-        : { eyes: "uncertain" as const, reason: "Этот кадр модель не подписала" };
+        ? { eyes: found.eyes, subject: found.subject ?? "uncertain", reason: found.reason }
+        : { eyes: "uncertain" as const, subject: "uncertain" as const, reason: "Этот кадр модель не подписала" };
     });
     return {
       mode: "grok",
       summary: data.summary || local.summary,
-      notice: data.adjusted ? "Кадр с закрытыми глазами заменён на кадр, где глаза открыты." : "",
+      notice: data.notice ?? "",
       notes,
       picks: data.picks,
       usage: data.usage ?? null,
       halt: null,
     };
   } catch {
-    return { ...local, notice: "Нет связи с сервером. Выбраны самые резкие кадры, глаза не проверены." };
+    return { ...local, notice: "Нет связи с сервером. Выбраны самые резкие кадры, глаза и смаз не проверены." };
   }
 }
 
@@ -562,9 +536,10 @@ function localRank(members: Prepared[]): Ranked {
   return {
     mode: "local",
     summary: picks.length > 1 ? "Два самых резких кадра в серии." : "Самый резкий кадр в серии.",
-    notice: "",
+    notice: "Без Grok глаза и смаз не проверяются.",
     notes: members.map((_, index) => ({
       eyes: "uncertain" as const,
+      subject: "uncertain" as const,
       reason: chosen.has(index) ? "Выше резкость, чем у соседних кадров." : "Мягче отобранных.",
     })),
     picks,
@@ -574,17 +549,15 @@ function localRank(members: Prepared[]): Ranked {
 }
 
 function noticeFor(error: string | undefined, status: number): string {
-  if (status === 401) return "Вход не подтвердился. Этот заход посчитан по резкости, глаза не проверены.";
-  if (error === "upstream" || status === 502) return "Grok не ответил. Выбраны самые резкие кадры, глаза не проверены.";
-  return "Grok не ответил. Выбраны самые резкие кадры, глаза не проверены.";
+  if (status === 401) return "Вход не подтвердился. Этот заход посчитан по резкости, глаза и смаз не проверены.";
+  if (error === "upstream" || status === 502) return "Grok не ответил. Выбраны самые резкие кадры, глаза и смаз не проверены.";
+  return "Grok не ответил. Выбраны самые резкие кадры, глаза и смаз не проверены.";
 }
 
-function editCaption(rotateDeg: number): string {
-  const color = "насыщенность +10%, контраст +7%";
-  if (rotateDeg === 0) return `Горизонт оставлен как снят · ${color}`;
-  const amount = Math.abs(rotateDeg).toFixed(1);
-  const way = rotateDeg > 0 ? "по часовой" : "против часовой";
-  return `Горизонт ${way} на ${amount}° · ${color}`;
+function stem(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? name;
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(0, dot) : base;
 }
 
 function ru(count: number, one: string, few: string, many: string): string {
@@ -595,28 +568,8 @@ function ru(count: number, one: string, few: string, many: string): string {
   return `${count.toLocaleString("ru-RU")} ${word}`;
 }
 
-function renamed(name: string): string {
-  const dot = name.lastIndexOf(".");
-  const base = dot > 0 ? name.slice(0, dot) : name;
-  return `${base}-kadr.jpg`;
-}
-
-function saveBlob(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 function releasePrepared(frames: Prepared[]) {
-  for (const frame of frames) {
-    URL.revokeObjectURL(frame.originalUrl);
-    URL.revokeObjectURL(frame.editedUrl);
-  }
+  for (const frame of frames) URL.revokeObjectURL(frame.previewUrl);
 }
 
 async function mapLimit<T, R>(

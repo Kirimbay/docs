@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Кадр",
-  description: "Из мини-серии остаются один или два кадра. Grok 4.7 смотрит глаза и момент, горизонт и цвет правятся в браузере.",
+  description: "Из серии остаются резкие кадры с открытыми глазами и без смаза. Итог — имена файлов через пробел.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
