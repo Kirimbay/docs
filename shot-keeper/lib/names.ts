@@ -2,7 +2,10 @@
 export function listLabels(paths: string[]): string[] {
   let labels = paths.map((path) => token(fileStem(path)));
   for (let depth = 1; depth <= 24 && hasDuplicate(labels); depth += 1) {
-    const next = paths.map((path, index) => withFolders(path, depth, false) ?? labels[index]);
+    const shared = counts(labels);
+    const next = paths.map((path, index) =>
+      (shared.get(labels[index]) ?? 0) > 1 ? (withFolders(path, depth, false) ?? labels[index]) : labels[index],
+    );
     if (next.every((label, index) => label === labels[index])) break;
     labels = next;
   }
@@ -23,6 +26,12 @@ export function listLabels(paths: string[]): string[] {
 
 function hasDuplicate(labels: string[]): boolean {
   return new Set(labels).size !== labels.length;
+}
+
+function counts(values: string[]): Map<string, number> {
+  const tally = new Map<string, number>();
+  for (const value of values) tally.set(value, (tally.get(value) ?? 0) + 1);
+  return tally;
 }
 
 function withFolders(path: string, depth: number, keepExtension: boolean): string | null {

@@ -540,7 +540,7 @@ async function rankSeries(members: Prepared[], configured: boolean | null): Prom
       summary: data.summary || local.summary,
       notice: data.notice ?? "",
       notes,
-      picks: data.picks,
+      picks: data.picks.slice(0, 2),
       usage: data.usage ?? null,
       halt: null,
     };

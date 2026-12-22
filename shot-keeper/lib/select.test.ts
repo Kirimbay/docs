@@ -127,6 +127,8 @@ describe("series", () => {
 
     const barePick = normalizeSelection({ picks: [2], frames: [] }, 3, [1, 2, 3]);
     assert.deepEqual(barePick.picks, [2]);
+    const tooMany = normalizeSelection({ picks: [0, 1, 2, 3], frames: [] }, 4, [1, 2, 3, 4]);
+    assert.deepEqual(tooMany.picks, [0, 1]);
   });
 
   it("keeps a bare name until two files share it", () => {
@@ -139,6 +141,11 @@ describe("series", () => {
     ]);
     assert.deepEqual(listLabels(["Day 1/IMG_0001.jpg", "Day 2/IMG_0001.jpg"]), ["Day_1/IMG_0001", "Day_2/IMG_0001"]);
     assert.equal(listLabels(["Day 1/IMG_0001.jpg", "Day 2/IMG_0001.jpg"]).join(" ").split(" ").length, 2);
+    assert.deepEqual(listLabels(["day1/IMG_0001.jpg", "day2/IMG_0001.jpg", "other/IMG_1008.jpg"]), [
+      "day1/IMG_0001",
+      "day2/IMG_0001",
+      "IMG_1008",
+    ]);
   });
 });
 

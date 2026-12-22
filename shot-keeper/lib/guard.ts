@@ -176,7 +176,7 @@ export function normalizeSelection(raw: unknown, count: number, _sharpness: numb
     preferred.picks.length > 0
       ? preferred.picks
       : requested.length > 0
-        ? requested
+        ? requested.slice(0, 2)
         : [0].filter((index) => index < count);
 
   for (let index = 0; index < count; index += 1) {
