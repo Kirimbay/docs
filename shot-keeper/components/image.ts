@@ -41,6 +41,13 @@ export async function modelDataUrl(bitmap: ImageBitmap): Promise<string> {
   return url.length <= MAX_MODEL_CHARS ? url : "";
 }
 
+/** Card image. The original file stays untouched and is not decoded by the results page. */
+export async function previewObjectUrl(bitmap: ImageBitmap): Promise<string> {
+  const canvas = drawFitted(bitmap, bitmap.width, bitmap.height, 960);
+  const blob = await toBlob(canvas, "image/jpeg", 0.8);
+  return URL.createObjectURL(blob);
+}
+
 async function blobToDataUrl(blob: Blob): Promise<string> {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   let binary = "";

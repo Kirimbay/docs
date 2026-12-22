@@ -103,7 +103,7 @@ export async function selectWithGrok(frames: FrameInput[], apiKey: string): Prom
     signal: AbortSignal.timeout(90_000),
   });
 
-  if (response.status === 429) throw new Error("rate");
+  if (response.status === 429) throw new Error("busy");
   if (!response.ok) {
     console.error("grok status", response.status);
     throw new Error("upstream");

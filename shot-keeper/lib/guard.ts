@@ -24,14 +24,16 @@ const SUBJECTS = new Set<Subject>(["sharp", "soft", "smeared", "uncertain"]);
 const EYE_RANK: Record<Eyes, number> = { open: 0, uncertain: 1, closed: 2, no_face: 3 };
 const SUBJECT_RANK: Record<Subject, number> = { sharp: 0, uncertain: 1, soft: 2, smeared: 3 };
 
-function tierOf(note: FrameNote): [number, number] {
-  return [EYE_RANK[note.eyes], SUBJECT_RANK[note.subject]];
+/** Open eyes win first. Without an open pair, a sharp blink beats an unverified smear. */
+function rankKey(note: FrameNote): [number, number, number] {
+  if (note.eyes === "open") return [0, SUBJECT_RANK[note.subject], 0];
+  return [1, SUBJECT_RANK[note.subject], EYE_RANK[note.eyes]];
 }
 
 function betterTier(a: FrameNote, b: FrameNote): number {
-  const [ae, asub] = tierOf(a);
-  const [be, bsub] = tierOf(b);
-  return ae - be || asub - bsub;
+  const [a0, a1, a2] = rankKey(a);
+  const [b0, b1, b2] = rankKey(b);
+  return a0 - b0 || a1 - b1 || a2 - b2;
 }
 
 /** One frame per moment, then the best tier the model can actually support. Sharpness is not a tie-break. */
@@ -64,8 +66,12 @@ export function preferKeepers(
   if (pool.length === 0) return { picks: [], adjusted: requested.length > 0, notice: "" };
 
   const best = pool.reduce((winner, note) => (betterTier(note, winner) < 0 ? note : winner));
-  const [bestEyes, bestSubject] = tierOf(best);
-  const top = pool.filter((note) => tierOf(note)[0] === bestEyes && tierOf(note)[1] === bestSubject);
+  const [bestOpen, bestSubject] = rankKey(best);
+  const top = pool.filter((note) => {
+    const [open, subject, eye] = rankKey(note);
+    const [wantOpen, wantSubject, wantEye] = rankKey(best);
+    return open === wantOpen && subject === wantSubject && eye === wantEye;
+  });
 
   const seenMoment = new Set<number>();
   const representatives: FrameNote[] = [];
@@ -82,7 +88,9 @@ export function preferKeepers(
     representatives.push(note);
   }
 
-  const cap = (bestEyes === 0 && bestSubject === 0) || (personFree && bestSubject === 0) ? 2 : 1;
+  const tierCap = (bestOpen === 0 && bestSubject === 0) || (personFree && bestSubject === 0) ? 2 : 1;
+  const asked = requested.length > 0 ? Math.min(requested.length, 2) : 1;
+  const cap = Math.min(asked, tierCap);
   const origin = requested.find((index) => byIndex.has(index)) ?? representatives[0]?.index ?? 0;
   const named = new Set(requested);
   const picks = [...representatives]
@@ -148,20 +156,6 @@ export function normalizeSelection(raw: unknown, count: number, _sharpness: numb
     });
   }
 
-  for (let index = 0; index < count; index += 1) {
-    if (!seen.has(index)) {
-      notes.push({
-        index,
-        eyes: "uncertain",
-        subject: "uncertain",
-        sameAs: null,
-        reason: "Этот кадр модель не подписала",
-        keep: false,
-      });
-    }
-  }
-  notes.sort((a, b) => a.index - b.index);
-
   const requested: number[] = [];
   if (Array.isArray(record.picks)) {
     for (const pick of record.picks) {
@@ -179,6 +173,21 @@ export function normalizeSelection(raw: unknown, count: number, _sharpness: numb
 
   const preferred = preferKeepers(notes, requested);
   const picks = preferred.picks.length > 0 ? preferred.picks : [0].filter((index) => index < count);
+
+  for (let index = 0; index < count; index += 1) {
+    if (!seen.has(index)) {
+      notes.push({
+        index,
+        eyes: "uncertain",
+        subject: "uncertain",
+        sameAs: null,
+        reason: "Этот кадр модель не подписала",
+        keep: false,
+      });
+    }
+  }
+  notes.sort((a, b) => a.index - b.index);
+
   const chosen = new Set(picks);
   for (const note of notes) note.keep = chosen.has(note.index);
 

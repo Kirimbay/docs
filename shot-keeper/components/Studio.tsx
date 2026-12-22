@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { captureTime } from "../lib/capture-time";
 import type { Eyes, Subject } from "../lib/guard";
 import { chunkSeries, groupSeries } from "../lib/group";
 import { localPicks } from "../lib/local-rank";
+import { listLabels } from "../lib/names";
 import { filesFromDrop, isPhoto, PHOTO_ACCEPT, sortPhotos } from "./files";
-import { decodeFile, measureSharpness, modelDataUrl } from "./image";
+import { decodeFile, measureSharpness, modelDataUrl, previewObjectUrl } from "./image";
 
 type Shot = {
   id: string;
@@ -92,7 +93,12 @@ export default function Studio() {
   }, []);
 
   const picks = results.reduce((sum, series) => sum + series.picks.length, 0);
-  const pickedList = results.flatMap((series) => series.picks.map((pick) => stem(pick.name))).join(" ");
+  const pickLabels = useMemo(() => {
+    const kept = results.flatMap((series) => series.picks);
+    const labels = listLabels(kept.map((pick) => pick.name));
+    return new Map(kept.map((pick, index) => [pick.id, labels[index] ?? fileStem(pick.name)]));
+  }, [results]);
+  const pickedList = [...pickLabels.values()].join(" ");
   const busy = phase === "scanning" || phase === "running";
 
   async function ingest(incoming: File[]) {
@@ -164,9 +170,13 @@ export default function Studio() {
         return;
       }
       if (ranked.halt === "no_key") grokOff = true;
-      if (ranked.halt === "rate") {
+      if (ranked.halt === "quota" || ranked.halt === "busy") {
         releasePrepared(prepared);
-        setError("Лимит серий за сутки. Эта серия не засчитана: «Продолжить» отправит её в Grok ещё раз.");
+        setError(
+          ranked.halt === "quota"
+            ? "Лимит серий за сутки. Эта серия не засчитана: «Продолжить» отправит её в Grok ещё раз."
+            : "Grok сейчас не принимает запросы. Эта серия не засчитана: «Продолжить» отправит её ещё раз.",
+        );
         setPhase("stopped");
         return;
       }
@@ -387,7 +397,7 @@ export default function Studio() {
               </div>
             ) : null}
             {results.map((series) => (
-              <SeriesBlock key={series.id} series={series} total={seriesTotal} />
+              <SeriesBlock key={series.id} series={series} total={seriesTotal} labels={pickLabels} />
             ))}
           </>
         )}
@@ -396,7 +406,15 @@ export default function Studio() {
   );
 }
 
-function SeriesBlock({ series, total }: { series: SeriesView; total: number }) {
+function SeriesBlock({
+  series,
+  total,
+  labels,
+}: {
+  series: SeriesView;
+  total: number;
+  labels: Map<string, string>;
+}) {
   const closedPick = series.picks.some((pick) => pick.eyes === "closed");
   const smearedPick = series.picks.some((pick) => pick.subject === "smeared" || pick.subject === "soft");
   return (
@@ -414,10 +432,10 @@ function SeriesBlock({ series, total }: { series: SeriesView; total: number }) {
         {series.picks.map((pick) => (
           <figure key={pick.id} className="card keep">
             <div className="mat">
-              <img src={pick.previewUrl} alt={pick.name} />
+              <img src={pick.previewUrl} alt={labels.get(pick.id) ?? fileStem(pick.name)} decoding="async" />
             </div>
             <figcaption className="body">
-              <h3>{stem(pick.name)}</h3>
+              <h3>{labels.get(pick.id) ?? fileStem(pick.name)}</h3>
               <p className="reason">{pick.reason}</p>
               <span className={`eyes ${pick.eyes}`}>{EYE_LABEL[pick.eyes]}</span>
               {pick.subject === "smeared" || pick.subject === "soft" ? (
@@ -431,7 +449,7 @@ function SeriesBlock({ series, total }: { series: SeriesView; total: number }) {
         <ul className="rest-names">
           {series.rest.map((frame, index) => (
             <li key={`${frame.name}-${index}`}>
-              {stem(frame.name)} — {EYE_LABEL[frame.eyes]}
+              {fileStem(frame.name)} — {EYE_LABEL[frame.eyes]}
               {frame.subject === "smeared" ? ", смаз от выдержки" : frame.subject === "soft" ? ", не в фокусе" : ""}.{" "}
               {frame.reason}
             </li>
@@ -446,7 +464,7 @@ async function readShot(file: File): Promise<Shot> {
   return {
     id: crypto.randomUUID(),
     file,
-    name: file.name,
+    name: file.webkitRelativePath || file.name,
     takenAt: await captureTime(file),
   };
 }
@@ -461,7 +479,7 @@ async function prepareShot(shot: Shot, withModel: boolean): Promise<Prepared | n
         shot,
         sharpness,
         modelImage,
-        previewUrl: URL.createObjectURL(shot.file),
+        previewUrl: await previewObjectUrl(bitmap),
       };
     } finally {
       bitmap.close();
@@ -478,7 +496,7 @@ type Ranked = {
   notes: { eyes: Eyes; subject: Subject; reason: string }[];
   picks: number[];
   usage: { input: number; output: number } | null;
-  halt: "rate" | "no_key" | null;
+  halt: "quota" | "busy" | "no_key" | null;
 };
 
 async function rankSeries(members: Prepared[], configured: boolean | null): Promise<Ranked> {
@@ -506,7 +524,8 @@ async function rankSeries(members: Prepared[], configured: boolean | null): Prom
       frames?: Array<{ index: number; eyes: Eyes; subject?: Subject; reason: string }>;
     } | null;
     if (data?.error === "no_key") return { ...local, halt: "no_key" };
-    if (data?.error === "rate" || response.status === 429) return { ...local, halt: "rate" };
+    if (data?.error === "quota") return { ...local, halt: "quota" };
+    if (data?.error === "busy" || response.status === 429) return { ...local, halt: "busy" };
     if (!response.ok || !data || data.mode !== "grok" || !data.frames || !data.picks) {
       return { ...local, notice: noticeFor(data?.error, response.status) };
     }
@@ -554,8 +573,8 @@ function noticeFor(error: string | undefined, status: number): string {
   return "Grok не ответил. Выбраны самые резкие кадры, глаза и смаз не проверены.";
 }
 
-function stem(name: string): string {
-  const base = name.split(/[/\\]/).pop() ?? name;
+function fileStem(name: string): string {
+  const base = name.split(/[/\\]/).filter(Boolean).pop() ?? name;
   const dot = base.lastIndexOf(".");
   return dot > 0 ? base.slice(0, dot) : base;
 }

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { chunkSeries, groupSeries } from "./group";
 import { normalizeSelection, preferKeepers, type FrameNote } from "./guard";
 import { localPicks } from "./local-rank";
+import { listLabels } from "./names";
 import { allowRequest, resetRate } from "./rate";
 import { parseFrames } from "./validate";
 
@@ -82,6 +83,18 @@ describe("series", () => {
       [0, 1],
     );
     assert.deepEqual(allClosed.picks, [1]);
+
+    const oneAsk = preferKeepers(
+      [note(0, "open", "sharp"), note(1, "open", "sharp")],
+      [0],
+    );
+    assert.deepEqual(oneAsk.picks, [0]);
+
+    const smearOverBlink = preferKeepers(
+      [note(0, "closed", "sharp"), note(1, "uncertain", "smeared")],
+      [1],
+    );
+    assert.deepEqual(smearOverBlink.picks, [0]);
   });
 
   it("drops a bad index and still returns a pick", () => {
@@ -100,6 +113,23 @@ describe("series", () => {
     assert.deepEqual(selection.picks, [1]);
     assert.equal(selection.frames[1].keep, true);
     assert.equal(selection.frames[0].keep, false);
+
+    const unlabeled = normalizeSelection(
+      {
+        picks: [0],
+        frames: [{ index: 0, eyes: "no_face", subject: "sharp", same_as: null, reason: "фактура" }],
+      },
+      2,
+      [8, 9],
+    );
+    assert.deepEqual(unlabeled.picks, [0]);
+    assert.equal(unlabeled.frames[1].reason, "Этот кадр модель не подписала");
+  });
+
+  it("keeps a bare name until two files share it", () => {
+    assert.deepEqual(listLabels(["a/IMG_1001.jpg", "b/IMG_1008.JPG"]), ["IMG_1001", "IMG_1008"]);
+    assert.deepEqual(listLabels(["day1/IMG_0001.jpg", "day2/IMG_0001.webp"]), ["day1/IMG_0001", "day2/IMG_0001"]);
+    assert.deepEqual(listLabels(["roll/IMG_0001.jpg", "roll/IMG_0001.webp"]), ["IMG_0001.jpg", "IMG_0001.webp"]);
   });
 });
 

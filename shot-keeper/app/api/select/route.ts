@@ -36,7 +36,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const identity = await requireIdentity(request);
   if (identity instanceof Response) return identity;
-  if (!allowRequest(identity.sub)) return json({ error: "rate" }, 429);
+  if (!allowRequest(identity.sub)) return json({ error: "quota" }, 429);
 
   const apiKey = process.env.XAI_API_KEY;
   if (!apiKey) return json({ error: "no_key", model: GROK_MODEL }, 503);
@@ -71,7 +71,7 @@ export async function POST(request: Request): Promise<Response> {
       usage: outcome.usage,
     });
   } catch (error) {
-    if (error instanceof Error && error.message === "rate") return json({ error: "rate" }, 429);
+    if (error instanceof Error && error.message === "busy") return json({ error: "busy" }, 429);
     return json({ error: "upstream", model: GROK_MODEL }, 502);
   }
 }
