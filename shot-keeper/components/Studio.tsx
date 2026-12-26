@@ -232,9 +232,7 @@ export default function Studio() {
               .join(" ");
           } else {
             chosenIndex = shortlist.indexes[judged.index] ?? chosenIndex;
-            summary = judged.replaced
-              ? "Кадр модели заменён: на нём закрыты глаза или смаз."
-              : "Модель выбрала лучший кадр серии.";
+            summary = judged.replaced ?? "Модель выбрала лучший кадр серии.";
           }
         } else if (shortlist.indexes.length > 1) {
           chosenIndex = sharpestIndex(members, shortlist.indexes);
@@ -601,7 +599,7 @@ async function askBest(
   eyesChecked: boolean,
   abortRef: { current: AbortController | null },
   stopRef: { current: boolean },
-): Promise<{ index: number; replaced: boolean } | null> {
+): Promise<{ index: number; replaced: string | null } | null> {
   const payload: { sharpness: number; image: string }[] = [];
   for (const frame of frames) {
     if (stopRef.current) return null;
@@ -625,28 +623,52 @@ async function askBest(
       signal: abort.signal,
     });
     if (!response.ok) return null;
-    const body = (await response.json()) as { picks?: unknown; requested?: unknown; adjusted?: unknown };
+    const body = (await response.json()) as { picks?: unknown; requested?: unknown; frames?: unknown };
     const requested = body.requested;
     if (typeof requested !== "number" || !Number.isInteger(requested) || requested < 0 || requested >= frames.length) {
       return null;
     }
+    const label = frameLabel(body.frames, requested);
     const corrected = Array.isArray(body.picks) ? body.picks[0] : null;
-    if (
-      body.adjusted === true &&
+    const canReplace =
       typeof corrected === "number" &&
       Number.isInteger(corrected) &&
       corrected >= 0 &&
       corrected < frames.length &&
-      corrected !== requested
-    ) {
-      return { index: corrected, replaced: true };
+      corrected !== requested;
+    if (canReplace && label?.eyes === "closed") {
+      return { index: corrected, replaced: "Кадр модели заменён: на нём закрыты глаза." };
     }
-    return { index: requested, replaced: false };
+    if (canReplace && (label?.subject === "smeared" || label?.subject === "soft")) {
+      return {
+        index: corrected,
+        replaced:
+          label.subject === "smeared"
+            ? "Кадр модели заменён: на нём смаз от выдержки."
+            : "Кадр модели заменён: герой не в фокусе.",
+      };
+    }
+    return { index: requested, replaced: null };
   } catch {
     return null;
   } finally {
     if (abortRef.current === abort) abortRef.current = null;
   }
+}
+
+function frameLabel(
+  frames: unknown,
+  index: number,
+): { eyes: string; subject: string } | null {
+  if (!Array.isArray(frames)) return null;
+  for (const item of frames) {
+    if (!item || typeof item !== "object") continue;
+    const frame = item as { index?: unknown; eyes?: unknown; subject?: unknown };
+    if (frame.index !== index) continue;
+    if (typeof frame.eyes !== "string" || typeof frame.subject !== "string") return null;
+    return { eyes: frame.eyes, subject: frame.subject };
+  }
+  return null;
 }
 
 function sharpestIndex(members: Scored[], indexes: number[]): number {
