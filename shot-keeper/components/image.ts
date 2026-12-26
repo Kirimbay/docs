@@ -8,6 +8,31 @@ export async function decodeFile(file: File): Promise<ImageBitmap> {
   }
 }
 
+/** Working frame for focus, hash, faces, and smear. Long edge 1280. */
+export function scoreCanvas(bitmap: ImageBitmap): HTMLCanvasElement {
+  return drawFitted(bitmap, bitmap.width, bitmap.height, 1280);
+}
+
+export function canvasPixels(canvas: HTMLCanvasElement): ImageData {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("canvas");
+  return context.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+export function cropPixels(
+  canvas: HTMLCanvasElement,
+  box: { x: number; y: number; w: number; h: number },
+): ImageData | null {
+  const x = Math.max(0, Math.floor(box.x));
+  const y = Math.max(0, Math.floor(box.y));
+  const width = Math.min(canvas.width - x, Math.ceil(box.w));
+  const height = Math.min(canvas.height - y, Math.ceil(box.h));
+  if (width < 32 || height < 32) return null;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return null;
+  return context.getImageData(x, y, width, height);
+}
+
 export function measureSharpness(bitmap: ImageBitmap): number {
   const edge = 480;
   const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));

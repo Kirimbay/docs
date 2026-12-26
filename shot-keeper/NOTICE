@@ -1,0 +1,13 @@
+Кадр scores scenes with algorithms taken from two MIT projects.
+
+PhotoCull, Copyright (c) 2026 Ross Goeringer
+https://github.com/ossger/PhotoCull
+Scene grouping (adaptive time gap and perceptual-hash split), Laplacian focus
+score, and eyes-open from MediaPipe eyeBlink blendshapes.
+
+SnapGrade, Copyright (c) 2026 Bibhash Chandra Mitra
+https://github.com/Bibyutatsu/SnapGrade
+FFT anisotropy used to tell shutter smear from soft focus.
+
+Both licenses are the MIT License. The browser port lives in this app; the
+original Python programs are not bundled.
