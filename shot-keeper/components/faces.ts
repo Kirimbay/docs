@@ -56,20 +56,27 @@ async function startModels(): Promise<boolean> {
 
 export function scoreFaces(canvas: HTMLCanvasElement): FaceScore {
   if (!detector || !landmarker) return { eyesOpen: null, faces: 0, detected: 0, box: null };
-  const boxes = detectBoxes(canvas).filter((box) => box.w * box.h >= canvas.width * canvas.height * 0.015);
+  const boxes = detectBoxes(canvas);
   if (boxes.length === 0) return { eyesOpen: null, faces: 0, detected: 0, box: null };
 
   let worst: number | null = null;
   let largest: { x: number; y: number; w: number; h: number } | null = null;
   let faces = 0;
+  let detected = 0;
+  const frameArea = canvas.width * canvas.height;
   for (const box of boxes) {
     const eyes = landmarkCrop(canvas, box);
-    if (eyes == null) continue;
+    if (eyes == null) {
+      // A tiny box the landmarker cannot read is usually a false hit, not a main face.
+      if (box.w * box.h >= frameArea * 0.015) detected += 1;
+      continue;
+    }
     faces += 1;
+    detected += 1;
     if (!largest || box.w * box.h > largest.w * largest.h) largest = box;
     worst = worst == null ? eyes : Math.min(worst, eyes);
   }
-  return { eyesOpen: worst, faces, detected: boxes.length, box: largest };
+  return { eyesOpen: worst, faces, detected, box: largest };
 }
 
 /** Short-range detector misses small faces, so the frame is also scanned in tiles. */
@@ -119,8 +126,9 @@ function cropTile(canvas: HTMLCanvasElement, x: number, y: number, tile: number)
 function dedupe(boxes: { x: number; y: number; w: number; h: number }[]) {
   const kept: { x: number; y: number; w: number; h: number }[] = [];
   for (const box of boxes) {
-    const overlap = kept.some((other) => iou(box, other) > 0.4);
-    if (!overlap) kept.push(box);
+    const index = kept.findIndex((other) => iou(box, other) > 0.4);
+    if (index < 0) kept.push(box);
+    else if (box.w * box.h > (kept[index]?.w ?? 0) * (kept[index]?.h ?? 0)) kept[index] = box;
   }
   return kept;
 }

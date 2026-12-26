@@ -135,10 +135,26 @@ export default function Studio() {
       if (runId.current !== id) return;
       setFacesReady(models);
       if (models) {
+        let rescored = false;
         for (let index = 0; index < scoredRef.current; index += 1) {
+          if (runId.current !== id) return;
+          if (stopRef.current) {
+            setPhase("stopped");
+            return;
+          }
           const previous = scoresRef.current[index];
           const shot = shotsRef.current[index];
-          if (previous && !previous.scored && shot) scoresRef.current[index] = await scoreShot(shot, true);
+          if (previous && !previous.scored && shot) {
+            scoresRef.current[index] = await scoreShot(shot, true);
+            rescored = true;
+          }
+          if (index % 4 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        if (rescored && resumeRef.current > 0) {
+          for (const url of urlsRef.current) URL.revokeObjectURL(url);
+          urlsRef.current = [];
+          resumeRef.current = 0;
+          setResults([]);
         }
       }
 

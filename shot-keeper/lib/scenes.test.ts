@@ -74,6 +74,12 @@ describe("photocull scenes", () => {
     assert.deepEqual(picked.picks, [1, 2]);
     assert.equal(picked.notes[0]?.eyes, "closed");
     assert.equal(picked.notes[3]?.subject, "smeared");
+    const partial = pickScene([
+      { focus: 8, eyesOpen: 9, faces: 1, detected: 2, aniso: 0.3, scored: true },
+      { focus: 7, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.3, scored: true },
+    ]);
+    assert.equal(partial.notes[0]?.eyes, "uncertain");
+    assert.deepEqual(partial.picks, [1]);
   });
 
   it("keeps one open-eye frame when nothing in the scene is clean", () => {

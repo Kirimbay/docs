@@ -28,10 +28,10 @@ export type SceneNote = {
 
 export function eyesOf(score: SceneScore): Eyes {
   if (!score.scored) return "uncertain";
-  if (score.detected > 0 && score.faces === 0) return "uncertain";
-  if (score.faces === 0) return "no_face";
-  if (score.eyesOpen == null) return "uncertain";
-  return score.eyesOpen < EYES_OPEN_MIN ? "closed" : "open";
+  if (score.faces === 0 && score.detected === 0) return "no_face";
+  if (score.eyesOpen != null && score.eyesOpen < EYES_OPEN_MIN) return "closed";
+  if (score.detected > score.faces || score.eyesOpen == null) return "uncertain";
+  return "open";
 }
 
 export function subjectOf(score: SceneScore, bestFocus: number, floorAniso: number): Subject {
