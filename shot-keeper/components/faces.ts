@@ -56,7 +56,7 @@ async function startModels(): Promise<boolean> {
 
 export function scoreFaces(canvas: HTMLCanvasElement): FaceScore {
   if (!detector || !landmarker) return { eyesOpen: null, faces: 0, detected: 0, box: null };
-  const boxes = detectBoxes(canvas);
+  const boxes = detectBoxes(canvas).filter((box) => box.w * box.h >= canvas.width * canvas.height * 0.015);
   if (boxes.length === 0) return { eyesOpen: null, faces: 0, detected: 0, box: null };
 
   let worst: number | null = null;
