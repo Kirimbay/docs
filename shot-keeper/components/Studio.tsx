@@ -7,11 +7,11 @@ import type { Eyes, Subject } from "../lib/guard";
 import { motionAnisotropy } from "../lib/motion";
 import { listLabels } from "../lib/names";
 import { perceptualHash } from "../lib/phash";
-import { pickScene, type SceneScore } from "../lib/scene-pick";
+import { pickScene, sceneCandidates, type SceneScore } from "../lib/scene-pick";
 import { groupScenes } from "../lib/scenes";
 import { loadFaceModels, scoreFaces } from "./faces";
 import { filesFromDrop, isPhoto, PHOTO_ACCEPT, photoPath, sortPhotos } from "./files";
-import { canvasPixels, decodeFile, previewObjectUrl, scoreCanvas } from "./image";
+import { canvasPixels, decodeFile, modelDataUrl, previewObjectUrl, scoreCanvas } from "./image";
 
 type Shot = {
   id: string;
@@ -78,6 +78,8 @@ export default function Studio() {
   const stopRef = useRef(false);
   const urlsRef = useRef<string[]>([]);
   const rebuildRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const [modelReady, setModelReady] = useState<boolean | null>(null);
 
   const picks = results.reduce((sum, series) => sum + series.picks.length, 0);
   const pickLabels = useMemo(() => {
@@ -135,6 +137,9 @@ export default function Studio() {
       const models = await loadFaceModels();
       if (runId.current !== id) return;
       setFacesReady(models);
+      const modelOn = await modelConfigured();
+      if (runId.current !== id) return;
+      setModelReady(modelOn);
       if (models) {
         let rescored = false;
         for (let index = 0; index < scoredRef.current; index += 1) {
@@ -202,15 +207,45 @@ export default function Studio() {
           continue;
         }
         const ranked = pickScene(members);
-        const chosen = new Set(ranked.picks);
+        const shortlist = sceneCandidates(members);
+        let chosenIndex = shortlist.indexes[0] ?? ranked.picks[0] ?? 0;
+        let summary = "Один кадр из сцены.";
+        let notice = members.some((frame) => !frame.scored)
+          ? "Модель глаз не загрузилась. Выбраны резкие кадры, глаза не проверены."
+          : "";
+        if (shortlist.indexes.length > 1 && modelOn) {
+          const judged = await askBest(
+            shortlist.indexes.map((frameIndex) => members[frameIndex]).filter((frame): frame is Scored => Boolean(frame)),
+            abortRef,
+            stopRef,
+          );
+          if (runId.current !== id) return;
+          if (stopRef.current) {
+            setPhase("stopped");
+            return;
+          }
+          if (judged == null) {
+            chosenIndex = sharpestIndex(members, shortlist.indexes);
+            notice = [notice, "Модель не ответила. Оставлен самый резкий кадр из прошедших отбор."]
+              .filter(Boolean)
+              .join(" ");
+          } else {
+            chosenIndex = shortlist.indexes[judged] ?? chosenIndex;
+            summary = "Модель выбрала лучший кадр серии.";
+          }
+        } else if (shortlist.indexes.length > 1) {
+          chosenIndex = sharpestIndex(members, shortlist.indexes);
+          notice = [notice, "Модель сейчас недоступна. Оставлен самый резкий кадр из прошедших отбор."]
+            .filter(Boolean)
+            .join(" ");
+        }
+        const chosen = new Set([chosenIndex]);
         const view: SeriesView = {
           id: crypto.randomUUID(),
           index,
           frameCount: members.length,
-          summary: ranked.picks.length > 1 ? "Два кадра из сцены: открытые глаза и резкость." : "Один кадр из сцены.",
-          notice: members.some((frame) => !frame.scored)
-            ? "Модель глаз не загрузилась. Выбраны резкие кадры, глаза не проверены."
-            : "",
+          summary,
+          notice,
           picks: [],
           rest: [],
           hiddenRest: 0,
@@ -288,18 +323,23 @@ export default function Studio() {
         <div>
           <h1 className="mark">Кадр</h1>
           <p className="lede">
-            Вся съёмка целиком. Сцены собираются по времени и похожести кадров. Из каждой сцены остаются один или два
-            кадра: резкие, с открытыми глазами главных героев и без смаза от выдержки. Итог — имена файлов через пробел.
+            Вся съёмка целиком. Сцены собираются по времени и похожести кадров. Сначала остаются резкие кадры с открытыми
+            глазами главных героев и без смаза. Затем модель выбирает в серии один лучший кадр. Итог — имена файлов через
+            пробел.
           </p>
         </div>
         <p className="status">
           {facesReady === false
             ? "Модель глаз не загрузилась"
-            : "Отбор идёт в браузере"}
+            : modelReady === false
+              ? "Модель выбора недоступна"
+              : "Сначала техника, потом модель"}
           <br />
           {facesReady === false
             ? "Кадры останутся в браузере. Глаза на этом заходе не проверяются."
-            : "Резкость, глаза и смаз считаются на месте. Кадры никуда не отправляются."}
+            : modelReady === false
+              ? "Резкость, глаза и смаз считаются на месте. Лучший кадр серии сейчас выбирается по резкости."
+              : "Резкость, глаза и смаз считаются в браузере. В модель уходят только уменьшенные копии кадров, прошедших отбор."}
         </p>
       </header>
 
@@ -377,7 +417,7 @@ export default function Studio() {
                   <p className="meta">
                     {planRef.current.length === 0
                       ? `Смотрю кадр ${cursor.toLocaleString("ru-RU")} из ${shotCount.toLocaleString("ru-RU")}.`
-                      : `Сцена ${resumeRef.current.toLocaleString("ru-RU")} из ${seriesTotal.toLocaleString("ru-RU")}.`}{" "}
+                      : `Сцена ${(resumeRef.current + 1).toLocaleString("ru-RU")} из ${seriesTotal.toLocaleString("ru-RU")}.`}{" "}
                     Вкладку лучше не закрывать.
                   </p>
                 ) : null}
@@ -403,7 +443,14 @@ export default function Studio() {
               </div>
               <div className="actions">
                 {phase === "running" ? (
-                  <button className="ghost" type="button" onClick={() => (stopRef.current = true)}>
+                  <button
+                    className="ghost"
+                    type="button"
+                    onClick={() => {
+                      stopRef.current = true;
+                      abortRef.current?.abort();
+                    }}
+                  >
                     Остановить
                   </button>
                 ) : phase === "done" ? null : (
@@ -463,7 +510,7 @@ function SeriesBlock({
       {series.notice ? <p className="notice">{series.notice}</p> : null}
       {closedPick ? <p className="notice">На отобранном кадре глаза закрыты: открытого дубля в сцене нет.</p> : null}
       {smearedPick ? <p className="notice">На отобранном кадре герой смазан или не в фокусе: чистого дубля нет.</p> : null}
-      <p className="meta">{series.frameCount} кадров · локальная оценка</p>
+      <p className="meta">{series.frameCount} кадров</p>
       <div className="picks">
         {series.picks.map((pick) => (
           <figure key={pick.id} className="card keep">
@@ -525,6 +572,73 @@ async function scoreShot(shot: Shot, models: boolean): Promise<Scored | null> {
         aniso: motionAnisotropy(pixels.width, pixels.height, pixels.data),
         scored: models,
       };
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+async function modelConfigured(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/select", { cache: "no-store" });
+    if (!response.ok) return false;
+    const body = (await response.json()) as { configured?: unknown };
+    return body.configured === true;
+  } catch {
+    return false;
+  }
+}
+
+async function askBest(
+  frames: Scored[],
+  abortRef: { current: AbortController | null },
+  stopRef: { current: boolean },
+): Promise<number | null> {
+  const payload: { sharpness: number; image: string }[] = [];
+  for (const frame of frames) {
+    if (stopRef.current) return null;
+    const image = await modelPreview(frame.shot);
+    if (!image) return null;
+    payload.push({ sharpness: frame.focus, image });
+  }
+  const abort = new AbortController();
+  abortRef.current = abort;
+  try {
+    const response = await fetch("/api/select", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ frames: payload }),
+      signal: abort.signal,
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { picks?: unknown };
+    const pick = Array.isArray(body.picks) ? body.picks[0] : null;
+    return typeof pick === "number" && Number.isInteger(pick) && pick >= 0 && pick < frames.length ? pick : null;
+  } catch {
+    return null;
+  } finally {
+    if (abortRef.current === abort) abortRef.current = null;
+  }
+}
+
+function sharpestIndex(members: Scored[], indexes: number[]): number {
+  let best = indexes[0] ?? 0;
+  for (const index of indexes) {
+    const frame = members[index];
+    const current = members[best];
+    if (frame && current && (frame.focus > current.focus || (frame.focus === current.focus && index < best))) best = index;
+  }
+  return best;
+}
+
+async function modelPreview(shot: Shot): Promise<string | null> {
+  try {
+    const bitmap = await decodeFile(shot.file);
+    try {
+      const url = await modelDataUrl(bitmap);
+      return url || null;
     } finally {
       bitmap.close();
     }

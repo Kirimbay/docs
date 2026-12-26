@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { focusScore } from "./focus";
 import { hamming, perceptualHash } from "./phash";
-import { pickScene } from "./scene-pick";
+import { pickScene, sceneCandidates } from "./scene-pick";
 import { adaptiveGapSeconds, groupScenes } from "./scenes";
 
 function solid(width: number, height: number, value: number): Uint8ClampedArray {
@@ -90,6 +90,13 @@ describe("photocull scenes", () => {
       { focus: 7.4, eyesOpen: null, faces: 0, detected: 0, aniso: 0.3, scored: false },
     ]);
     assert.deepEqual(unchecked.picks, [0, 1]);
+    const choice = sceneCandidates([
+      { focus: 8, eyesOpen: 2, faces: 1, detected: 1, aniso: 0.4, scored: true },
+      { focus: 7.4, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.42, scored: true },
+      { focus: 7.1, eyesOpen: 8.5, faces: 1, detected: 1, aniso: 0.41, scored: true },
+      { focus: 6.8, eyesOpen: 8, faces: 1, detected: 1, aniso: 0.4, scored: true },
+    ]);
+    assert.deepEqual(choice.indexes, [1, 2, 3]);
   });
 
   it("keeps one open-eye frame when nothing in the scene is clean", () => {

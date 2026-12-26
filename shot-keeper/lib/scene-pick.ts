@@ -81,6 +81,34 @@ export function pickScene(scores: SceneScore[]): { picks: number[]; notes: Scene
   return { picks: best ? [best.index] : [], notes };
 }
 
+/** Frames the technical pass still allows the model to compare. One fallback frame if none are clean. */
+export function sceneCandidates(scores: SceneScore[]): { indexes: number[]; notes: SceneNote[] } {
+  const picked = pickScene(scores);
+  const bestFocus = scores.reduce((best, score) => Math.max(best, score.focus), 0);
+  const floorAniso = scores.reduce((best, score) => Math.min(best, score.aniso), 1);
+  const rows = scores.map((score, index) => ({
+    score,
+    index,
+    eyes: picked.notes[index]?.eyes ?? "uncertain",
+    subject: subjectOf(score, bestFocus, floorAniso),
+  }));
+  const personScene = rows.some(
+    (row) => row.eyes === "open" || row.eyes === "closed" || (row.eyes === "uncertain" && row.score.scored),
+  );
+  const clean = rows.filter((row) => {
+    if (row.subject === "smeared" || row.subject === "soft") return false;
+    if (personScene) return row.eyes === "open";
+    return row.eyes !== "closed";
+  });
+  if (clean.length === 0) return { indexes: picked.picks, notes: picked.notes };
+  const indexes = [...clean]
+    .sort((a, b) => b.score.focus - a.score.focus || a.index - b.index)
+    .slice(0, 15)
+    .map((row) => row.index)
+    .sort((a, b) => a - b);
+  return { indexes, notes: picked.notes };
+}
+
 function tier(row: { eyes: Eyes; subject: Subject }): number {
   const eye = row.eyes === "open" ? 0 : row.eyes === "uncertain" ? 1 : row.eyes === "closed" ? 2 : 3;
   const subject = row.subject === "sharp" ? 0 : row.subject === "uncertain" ? 1 : row.subject === "soft" ? 2 : 3;
