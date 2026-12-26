@@ -77,6 +77,7 @@ export default function Studio() {
   const runLock = useRef(false);
   const stopRef = useRef(false);
   const urlsRef = useRef<string[]>([]);
+  const rebuildRef = useRef(false);
 
   const picks = results.reduce((sum, series) => sum + series.picks.length, 0);
   const pickLabels = useMemo(() => {
@@ -145,16 +146,21 @@ export default function Studio() {
           const previous = scoresRef.current[index];
           const shot = shotsRef.current[index];
           if (previous && !previous.scored && shot) {
-            scoresRef.current[index] = await scoreShot(shot, true);
-            rescored = true;
+            const next = await scoreShot(shot, true);
+            if (next) {
+              scoresRef.current[index] = next;
+              rescored = true;
+            }
           }
           if (index % 4 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        if (rescored && resumeRef.current > 0) {
+        if (rescored) rebuildRef.current = true;
+        if (rebuildRef.current && resumeRef.current > 0) {
           for (const url of urlsRef.current) URL.revokeObjectURL(url);
           urlsRef.current = [];
           resumeRef.current = 0;
           setResults([]);
+          rebuildRef.current = false;
         }
       }
 
@@ -259,6 +265,7 @@ export default function Studio() {
     scoredRef.current = 0;
     planRef.current = [];
     resumeRef.current = 0;
+    rebuildRef.current = false;
   }
 
   function reset() {

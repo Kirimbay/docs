@@ -127,8 +127,15 @@ function dedupe(boxes: { x: number; y: number; w: number; h: number }[]) {
   const kept: { x: number; y: number; w: number; h: number }[] = [];
   for (const box of boxes) {
     const index = kept.findIndex((other) => iou(box, other) > 0.4);
-    if (index < 0) kept.push(box);
-    else if (box.w * box.h > (kept[index]?.w ?? 0) * (kept[index]?.h ?? 0)) kept[index] = box;
+    if (index < 0) {
+      kept.push(box);
+      continue;
+    }
+    if (box.w * box.h <= (kept[index]?.w ?? 0) * (kept[index]?.h ?? 0)) continue;
+    kept[index] = box;
+    for (let other = kept.length - 1; other >= 0; other -= 1) {
+      if (other !== index && iou(box, kept[other] ?? box) > 0.4) kept.splice(other, 1);
+    }
   }
   return kept;
 }
