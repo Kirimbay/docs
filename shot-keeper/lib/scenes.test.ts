@@ -66,13 +66,42 @@ describe("photocull scenes", () => {
 
   it("drops a blink and keeps a second frame only when it is close", () => {
     const picked = pickScene([
-      { focus: 8, eyesOpen: 2, faces: 1, aniso: 0.4, scored: true },
-      { focus: 7.4, eyesOpen: 9, faces: 1, aniso: 0.42, scored: true },
-      { focus: 7.1, eyesOpen: 8.5, faces: 1, aniso: 0.41, scored: true },
-      { focus: 4, eyesOpen: 9, faces: 1, aniso: 0.86, scored: true },
+      { focus: 8, eyesOpen: 2, faces: 1, detected: 1, aniso: 0.4, scored: true },
+      { focus: 7.4, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.42, scored: true },
+      { focus: 7.1, eyesOpen: 8.5, faces: 1, detected: 1, aniso: 0.41, scored: true },
+      { focus: 4, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.86, scored: true },
     ]);
     assert.deepEqual(picked.picks, [1, 2]);
     assert.equal(picked.notes[0]?.eyes, "closed");
     assert.equal(picked.notes[3]?.subject, "smeared");
+  });
+
+  it("keeps one open-eye frame when nothing in the scene is clean", () => {
+    const picked = pickScene([
+      { focus: 9, eyesOpen: 1, faces: 1, detected: 1, aniso: 0.3, scored: true },
+      { focus: 4.2, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.3, scored: true },
+      { focus: 8.5, eyesOpen: null, faces: 0, detected: 0, aniso: 0.3, scored: true },
+    ]);
+    assert.deepEqual(picked.picks, [1]);
+    assert.equal(picked.notes[1]?.subject, "soft");
+  });
+
+  it("marks the sharpest frame smeared when another frame is less directional", () => {
+    const picked = pickScene([
+      { focus: 8, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.86, scored: true },
+      { focus: 6.2, eyesOpen: 9, faces: 1, detected: 1, aniso: 0.4, scored: true },
+    ]);
+    assert.equal(picked.notes[0]?.subject, "smeared");
+    assert.deepEqual(picked.picks, [1]);
+  });
+
+  it("orders undated names numerically and splits on a missing hash", () => {
+    const scenes = groupScenes([
+      { index: 0, takenAt: null, phash: "0000000000000000", name: "IMG_9.jpg" },
+      { index: 1, takenAt: null, phash: "0000000000000001", name: "IMG_10.jpg" },
+      { index: 2, takenAt: null, phash: null, name: "IMG_11.jpg" },
+      { index: 3, takenAt: null, phash: "ffffffffffffffff", name: "IMG_12.jpg" },
+    ]);
+    assert.deepEqual(scenes, [[0, 1], [2], [3]]);
   });
 });

@@ -3,7 +3,7 @@
  * Eyes follow PhotoCull: eyes-open is 1 − max(eyeBlinkLeft, eyeBlinkRight),
  * stored 0–10, and the frame score is the worst face. A half blink (5) counts
  * as closed. Sharpness is the PhotoCull focus score. Smear is SnapGrade's
- * motion anisotropy.
+ * motion anisotropy, measured on the same full frame for every shot.
  */
 
 import type { Eyes, Subject } from "./guard";
@@ -14,7 +14,8 @@ export type SceneScore = {
   focus: number;
   eyesOpen: number | null;
   faces: number;
-  /** FFT anisotropy on the subject. A face crop is directional even when sharp, so smear is judged against the scene. */
+  detected: number;
+  /** FFT anisotropy of the full scoring frame. */
   aniso: number;
   scored: boolean;
 };
@@ -27,41 +28,61 @@ export type SceneNote = {
 
 export function eyesOf(score: SceneScore): Eyes {
   if (!score.scored) return "uncertain";
+  if (score.detected > 0 && score.faces === 0) return "uncertain";
   if (score.faces === 0) return "no_face";
   if (score.eyesOpen == null) return "uncertain";
   return score.eyesOpen < EYES_OPEN_MIN ? "closed" : "open";
 }
 
-export function subjectOf(score: SceneScore, bestFocus: number, keeperAniso: number): Subject {
-  if (score.aniso >= 0.72 && score.aniso >= keeperAniso + 0.08) return "smeared";
+export function subjectOf(score: SceneScore, bestFocus: number, floorAniso: number): Subject {
+  if (score.aniso >= 0.72 && score.aniso >= floorAniso + 0.08) return "smeared";
   if (bestFocus - score.focus >= 1.5 && score.focus < 6) return "soft";
   return "sharp";
 }
 
 export function pickScene(scores: SceneScore[]): { picks: number[]; notes: SceneNote[] } {
   const bestFocus = scores.reduce((best, score) => Math.max(best, score.focus), 0);
-  const keeper = scores.reduce((best, score) => (score.focus > best.focus ? score : best), scores[0] ?? { focus: 0, aniso: 0, eyesOpen: null, faces: 0, scored: false });
+  const floorAniso = scores.reduce((best, score) => Math.min(best, score.aniso), 1);
   const notes = scores.map((score) => {
     const eyes = eyesOf(score);
-    const subject = subjectOf(score, bestFocus, keeper.aniso);
+    const subject = subjectOf(score, bestFocus, floorAniso);
     return { eyes, subject, reason: reasonFor(eyes, subject) };
   });
   if (scores.length === 0) return { picks: [], notes };
 
-  const usable = scores
-    .map((score, index) => ({ score, index, eyes: notes[index]?.eyes, subject: notes[index]?.subject }))
-    .filter((row) => row.eyes !== "closed" && row.subject !== "smeared" && row.subject !== "soft");
-  const pool = usable.length > 0 ? usable : scores.map((score, index) => ({ score, index }));
-  const ranked = [...pool].sort((a, b) => b.score.focus - a.score.focus || a.index - b.index);
-  const best = ranked[0];
-  if (!best) return { picks: [], notes };
-  const picks = [best.index];
-  const second = ranked[1];
-  if (second && best.score.focus > 0 && second.score.focus >= best.score.focus - 1) {
-    picks.push(second.index);
+  const rows = scores.map((score, index) => ({
+    score,
+    index,
+    eyes: notes[index]?.eyes ?? "uncertain",
+    subject: notes[index]?.subject ?? "uncertain",
+  }));
+  const personScene = rows.some((row) => row.eyes === "open" || row.eyes === "closed");
+  const clean = rows.filter((row) => {
+    if (row.subject === "smeared" || row.subject === "soft") return false;
+    if (personScene) return row.eyes === "open";
+    return row.eyes !== "closed";
+  });
+
+  if (clean.length > 0) {
+    const ranked = [...clean].sort((a, b) => b.score.focus - a.score.focus || a.index - b.index);
+    const best = ranked[0];
+    if (!best) return { picks: [], notes };
+    const picks = [best.index];
+    const second = ranked[1];
+    if (second && best.score.focus > 0 && second.score.focus >= best.score.focus - 1) picks.push(second.index);
+    picks.sort((a, b) => a - b);
+    return { picks, notes };
   }
-  picks.sort((a, b) => a - b);
-  return { picks, notes };
+
+  const ranked = [...rows].sort((a, b) => tier(a) - tier(b) || b.score.focus - a.score.focus || a.index - b.index);
+  const best = ranked[0];
+  return { picks: best ? [best.index] : [], notes };
+}
+
+function tier(row: { eyes: Eyes; subject: Subject }): number {
+  const eye = row.eyes === "open" ? 0 : row.eyes === "uncertain" ? 1 : row.eyes === "closed" ? 2 : 3;
+  const subject = row.subject === "sharp" ? 0 : row.subject === "uncertain" ? 1 : row.subject === "soft" ? 2 : 3;
+  return eye * 10 + subject;
 }
 
 function reasonFor(eyes: Eyes, subject: Subject): string {

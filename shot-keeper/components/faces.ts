@@ -2,8 +2,8 @@
  * Face pipeline from PhotoCull (ossger/PhotoCull, MIT), run in the browser.
  * A detector finds faces on the full frame, then Face Landmarker scores each
  * crop. eyes-open = 1 − max(eyeBlinkLeft, eyeBlinkRight). The frame keeps the
- * worst face. YuNet is replaced by MediaPipe's full-range face detector, which
- * is the model this browser build can load.
+ * worst face. YuNet is replaced by MediaPipe's short-range face detector, scanned
+ * on the full frame and on tiles so smaller faces are not missed.
  */
 
 import type { FaceDetector, FaceLandmarker } from "@mediapipe/tasks-vision";
@@ -15,6 +15,8 @@ const MIN_CROP = 48;
 export type FaceScore = {
   eyesOpen: number | null;
   faces: number;
+  /** Detector found a face, even if the landmark crop could not score the eyes. */
+  detected: number;
   box: { x: number; y: number; w: number; h: number } | null;
 };
 
@@ -40,7 +42,7 @@ async function startModels(): Promise<boolean> {
     landmarker = await vision.FaceLandmarker.createFromOptions(files, {
       baseOptions: { modelAssetPath: "/mediapipe/face_landmarker.task" },
       runningMode: "IMAGE",
-      numFaces: 1,
+      numFaces: 4,
       outputFaceBlendshapes: true,
     });
     return true;
@@ -53,9 +55,9 @@ async function startModels(): Promise<boolean> {
 }
 
 export function scoreFaces(canvas: HTMLCanvasElement): FaceScore {
-  if (!detector || !landmarker) return { eyesOpen: null, faces: 0, box: null };
+  if (!detector || !landmarker) return { eyesOpen: null, faces: 0, detected: 0, box: null };
   const boxes = detectBoxes(canvas);
-  if (boxes.length === 0) return { eyesOpen: null, faces: 0, box: null };
+  if (boxes.length === 0) return { eyesOpen: null, faces: 0, detected: 0, box: null };
 
   let worst: number | null = null;
   let largest: { x: number; y: number; w: number; h: number } | null = null;
@@ -67,7 +69,7 @@ export function scoreFaces(canvas: HTMLCanvasElement): FaceScore {
     if (!largest || box.w * box.h > largest.w * largest.h) largest = box;
     worst = worst == null ? eyes : Math.min(worst, eyes);
   }
-  return { eyesOpen: worst, faces, box: largest };
+  return { eyesOpen: worst, faces, detected: boxes.length, box: largest };
 }
 
 /** Short-range detector misses small faces, so the frame is also scanned in tiles. */
@@ -162,9 +164,43 @@ function landmarkCrop(
   } catch {
     return null;
   }
-  const shapes = result.faceBlendshapes[0]?.categories;
-  if (!result.faceLandmarks.length || !shapes) return null;
+  const chosen = faceInsideBox(result.faceLandmarks, box, x0, y0, width, height);
+  const shapes = chosen == null ? undefined : result.faceBlendshapes[chosen]?.categories;
+  if (chosen == null || !shapes) return null;
   const blink = (name: string) => shapes.find((shape) => shape.categoryName === name)?.score ?? 0;
   const open = 1 - Math.max(blink("eyeBlinkLeft"), blink("eyeBlinkRight"));
   return Math.max(0, Math.min(10, open * 10));
+}
+
+/** Keep the landmark whose centre sits in the detected box, not a neighbour caught by the padding. */
+function faceInsideBox(
+  landmarks: { x: number; y: number }[][],
+  box: { x: number; y: number; w: number; h: number },
+  x0: number,
+  y0: number,
+  width: number,
+  height: number,
+): number | null {
+  const targetX = box.x + box.w / 2;
+  const targetY = box.y + box.h / 2;
+  let best: number | null = null;
+  let bestDist = Infinity;
+  landmarks.forEach((face, index) => {
+    if (face.length === 0) return;
+    let sx = 0;
+    let sy = 0;
+    for (const point of face) {
+      sx += point.x;
+      sy += point.y;
+    }
+    const cx = x0 + (sx / face.length) * width;
+    const cy = y0 + (sy / face.length) * height;
+    if (cx < box.x || cy < box.y || cx > box.x + box.w || cy > box.y + box.h) return;
+    const dist = (cx - targetX) ** 2 + (cy - targetY) ** 2;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = index;
+    }
+  });
+  return best;
 }

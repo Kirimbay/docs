@@ -11,7 +11,7 @@ import { pickScene, type SceneScore } from "../lib/scene-pick";
 import { groupScenes } from "../lib/scenes";
 import { loadFaceModels, scoreFaces } from "./faces";
 import { filesFromDrop, isPhoto, PHOTO_ACCEPT, photoPath, sortPhotos } from "./files";
-import { canvasPixels, cropPixels, decodeFile, previewObjectUrl, scoreCanvas } from "./image";
+import { canvasPixels, decodeFile, previewObjectUrl, scoreCanvas } from "./image";
 
 type Shot = {
   id: string;
@@ -134,6 +134,13 @@ export default function Studio() {
       const models = await loadFaceModels();
       if (runId.current !== id) return;
       setFacesReady(models);
+      if (models) {
+        for (let index = 0; index < scoredRef.current; index += 1) {
+          const previous = scoresRef.current[index];
+          const shot = shotsRef.current[index];
+          if (previous && !previous.scored && shot) scoresRef.current[index] = await scoreShot(shot, true);
+        }
+      }
 
       for (let index = scoredRef.current; index < shotsRef.current.length; index += 1) {
         if (runId.current !== id) return;
@@ -179,7 +186,9 @@ export default function Studio() {
           index,
           frameCount: members.length,
           summary: ranked.picks.length > 1 ? "Два кадра из сцены: открытые глаза и резкость." : "Один кадр из сцены.",
-          notice: models ? "" : "Модель глаз не загрузилась. Выбраны резкие кадры, глаза не проверены.",
+          notice: members.some((frame) => !frame.scored)
+            ? "Модель глаз не загрузилась. Выбраны резкие кадры, глаза не проверены."
+            : "",
           picks: [],
           rest: [],
           hiddenRest: 0,
@@ -189,9 +198,8 @@ export default function Studio() {
           const note = ranked.notes[frameIndex];
           if (!frame || !note) continue;
           if (chosen.has(frameIndex)) {
-            const previewUrl = await previewFor(frame.shot);
-            if (!previewUrl) continue;
-            urlsRef.current.push(previewUrl);
+            const previewUrl = (await previewFor(frame.shot)) ?? "";
+            if (previewUrl) urlsRef.current.push(previewUrl);
             view.picks.push({
               id: frame.shot.id,
               name: frame.shot.name,
@@ -437,7 +445,9 @@ function SeriesBlock({
         {series.picks.map((pick) => (
           <figure key={pick.id} className="card keep">
             <div className="mat">
-              <img src={pick.previewUrl} alt={labels.get(pick.id) ?? fileStem(pick.name)} decoding="async" />
+              {pick.previewUrl ? (
+                <img src={pick.previewUrl} alt={labels.get(pick.id) ?? fileStem(pick.name)} decoding="async" />
+              ) : null}
             </div>
             <figcaption className="body">
               <h3>{labels.get(pick.id) ?? fileStem(pick.name)}</h3>
@@ -481,16 +491,15 @@ async function scoreShot(shot: Shot, models: boolean): Promise<Scored | null> {
     try {
       const canvas = scoreCanvas(bitmap);
       const pixels = canvasPixels(canvas);
-      const faces = models ? scoreFaces(canvas) : { eyesOpen: null, faces: 0, box: null };
-      const region = faces.box ? cropPixels(canvas, faces.box) : pixels;
-      const smearSource = region ?? pixels;
+      const faces = models ? scoreFaces(canvas) : { eyesOpen: null, faces: 0, detected: 0, box: null };
       return {
         shot,
         phash: perceptualHash(pixels.width, pixels.height, pixels.data),
         focus: focusScore(pixels.width, pixels.height, pixels.data),
         eyesOpen: faces.eyesOpen,
         faces: faces.faces,
-        aniso: motionAnisotropy(smearSource.width, smearSource.height, smearSource.data),
+        detected: faces.detected,
+        aniso: motionAnisotropy(pixels.width, pixels.height, pixels.data),
         scored: models,
       };
     } finally {

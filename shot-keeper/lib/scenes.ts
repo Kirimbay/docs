@@ -35,7 +35,9 @@ export function adaptiveGapSeconds(times: number[]): number {
 
 export function groupScenes(frames: SceneFrame[]): number[][] {
   const rows = [...frames].sort((a, b) => {
-    if (a.takenAt == null && b.takenAt == null) return a.name.localeCompare(b.name) || a.index - b.index;
+    if (a.takenAt == null && b.takenAt == null) {
+      return a.name.localeCompare(b.name, "ru", { numeric: true }) || a.index - b.index;
+    }
     if (a.takenAt == null) return 1;
     if (b.takenAt == null) return -1;
     return a.takenAt - b.takenAt || a.index - b.index;
@@ -51,7 +53,7 @@ export function groupScenes(frames: SceneFrame[]): number[][] {
       } else if ((previous.takenAt == null) !== (row.takenAt == null)) {
         split = true;
       }
-      if (!split && previous.phash && row.phash && hamming(previous.phash, row.phash) > PHASH_SPLIT) {
+      if (!split && (!previous.phash || !row.phash || hamming(previous.phash, row.phash) > PHASH_SPLIT)) {
         split = true;
       }
     }
