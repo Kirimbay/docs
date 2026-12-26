@@ -85,6 +85,11 @@ describe("photocull scenes", () => {
       { focus: 7.4, eyesOpen: 9, faces: 1, detected: 2, aniso: 0.3, scored: true },
     ]);
     assert.deepEqual(unread.picks, [0]);
+    const unchecked = pickScene([
+      { focus: 8, eyesOpen: null, faces: 0, detected: 0, aniso: 0.3, scored: false },
+      { focus: 7.4, eyesOpen: null, faces: 0, detected: 0, aniso: 0.3, scored: false },
+    ]);
+    assert.deepEqual(unchecked.picks, [0, 1]);
   });
 
   it("keeps one open-eye frame when nothing in the scene is clean", () => {

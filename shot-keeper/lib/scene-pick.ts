@@ -56,7 +56,9 @@ export function pickScene(scores: SceneScore[]): { picks: number[]; notes: Scene
     eyes: notes[index]?.eyes ?? "uncertain",
     subject: notes[index]?.subject ?? "uncertain",
   }));
-  const personScene = rows.some((row) => row.eyes !== "no_face");
+  const personScene = rows.some(
+    (row) => row.eyes === "open" || row.eyes === "closed" || (row.eyes === "uncertain" && row.score.scored),
+  );
   const clean = rows.filter((row) => {
     if (row.subject === "smeared" || row.subject === "soft") return false;
     if (personScene) return row.eyes === "open";
