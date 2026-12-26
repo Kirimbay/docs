@@ -5,6 +5,8 @@ const GROK_URL = "https://api.x.ai/v1/responses";
 
 export type GrokOutcome = {
   selection: Selection;
+  /** The index the model named, before any correction. Null if it named none. */
+  requested: number | null;
   usage: { input: number; output: number } | null;
 };
 
@@ -43,12 +45,18 @@ const SCHEMA = {
   additionalProperties: false,
 } as const;
 
-export async function selectWithGrok(frames: FrameInput[], apiKey: string): Promise<GrokOutcome> {
+export async function selectWithGrok(
+  frames: FrameInput[],
+  apiKey: string,
+  eyesChecked = false,
+): Promise<GrokOutcome> {
   const content: Array<Record<string, unknown>> = [
     {
       type: "input_text",
       text: [
-        "Ниже кадры одной серии, которые уже прошли технический отбор: резкость, открытые глаза и отсутствие смаза. Индекс в подписи — номер кадра с нуля. Выбери один лучший кадр серии.",
+        eyesChecked
+          ? "Ниже кадры одной серии после локальной проверки резкости, открытых глаз и смаза. Индекс в подписи — номер кадра с нуля. Выбери один лучший кадр серии. Если на кадре всё же видно моргание главного героя, не выбирай его, пока есть кадр с открытыми глазами."
+          : "Ниже кадры одной серии. Резкость и смаз проверены локально, глаза — нет. Индекс в подписи — номер кадра с нуля. Выбери один лучший кадр серии. Не выбирай кадр, где главный герой моргнул, пока есть кадр с открытыми глазами.",
         "Сравни выражение, момент, жест и то, кто получился живее. Резкость уже проверена: не выбирай кадр только потому, что число в подписи больше.",
         "Главные герои — все люди на переднем плане, чьи глаза на этом превью можно разобрать. Их часто несколько: пара, взрослый с ребёнком, первый ряд. Одно крупное лицо не отменяет остальных. Человек вдалеке, спина и лицо, где глаза не разобрать, — не главный герой. Если таких людей нет, герой кадра — животное или предмет, ради которого кадр снят.",
         "Одно значение eyes на весь кадр. open — у каждого главного героя, чьи глаза видны, веки открыты и видна радужка: прищур от улыбки и взгляд в сторону тоже open. closed — хотя бы у одного главного героя веки сомкнулись или он снят в моргании, в том числе не у самого крупного лица. Видимый полуморг — это closed, а не uncertain. uncertain — глаза героя не видны из-за поворота или тени, и смыкания век нет. no_face — человека в кадре нет.",
@@ -139,12 +147,22 @@ export async function selectWithGrok(frames: FrameInput[], apiKey: string): Prom
     frames.length,
     frames.map((frame) => frame.sharpness),
   );
+  const requested = requestedPick(parsed, frames.length);
   const input = payload.usage?.input_tokens ?? payload.usage?.prompt_tokens;
   const output = payload.usage?.output_tokens ?? payload.usage?.completion_tokens;
   const usage =
     typeof input === "number" && typeof output === "number" ? { input, output } : null;
 
-  return { selection, usage };
+  return { selection, requested, usage };
+}
+
+function requestedPick(raw: unknown, count: number): number | null {
+  if (!raw || typeof raw !== "object") return null;
+  const picks = (raw as { picks?: unknown }).picks;
+  if (!Array.isArray(picks)) return null;
+  const pick = picks[0];
+  if (typeof pick !== "number" || !Number.isInteger(pick) || pick < 0 || pick >= count) return null;
+  return pick;
 }
 
 function readOutputText(payload: {

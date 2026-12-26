@@ -57,15 +57,18 @@ export async function POST(request: Request): Promise<Response> {
   }
   const frames = parseFrames(body);
   if (!frames) return json({ error: "bad_request" }, 400);
+  const eyesChecked =
+    Boolean(body && typeof body === "object" && (body as { eyesChecked?: unknown }).eyesChecked === true);
 
   try {
-    const outcome = await selectWithGrok(frames, apiKey);
+    const outcome = await selectWithGrok(frames, apiKey, eyesChecked);
     return json({
       mode: "grok",
       model: GROK_MODEL,
       summary: outcome.selection.summary,
       frames: outcome.selection.frames,
       picks: outcome.selection.picks,
+      requested: outcome.requested,
       adjusted: outcome.selection.adjusted,
       notice: outcome.selection.notice,
       usage: outcome.usage,

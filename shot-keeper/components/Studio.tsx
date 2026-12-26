@@ -216,6 +216,7 @@ export default function Studio() {
         if (shortlist.indexes.length > 1 && modelOn) {
           const judged = await askBest(
             shortlist.indexes.map((frameIndex) => members[frameIndex]).filter((frame): frame is Scored => Boolean(frame)),
+            members.every((frame) => frame.scored),
             abortRef,
             stopRef,
           );
@@ -230,8 +231,10 @@ export default function Studio() {
               .filter(Boolean)
               .join(" ");
           } else {
-            chosenIndex = shortlist.indexes[judged] ?? chosenIndex;
-            summary = "Модель выбрала лучший кадр серии.";
+            chosenIndex = shortlist.indexes[judged.index] ?? chosenIndex;
+            summary = judged.replaced
+              ? "Кадр модели заменён: на нём закрыты глаза или смаз."
+              : "Модель выбрала лучший кадр серии.";
           }
         } else if (shortlist.indexes.length > 1) {
           chosenIndex = sharpestIndex(members, shortlist.indexes);
@@ -336,7 +339,9 @@ export default function Studio() {
               : "Сначала техника, потом модель"}
           <br />
           {facesReady === false
-            ? "Кадры останутся в браузере. Глаза на этом заходе не проверяются."
+            ? modelReady === false
+              ? "Глаза на этом заходе не проверяются. Лучший кадр серии выбирается по резкости."
+              : "Глаза локально не проверяются. В модель уходят уменьшенные копии кадров, и она сама смотрит глаза."
             : modelReady === false
               ? "Резкость, глаза и смаз считаются на месте. Лучший кадр серии сейчас выбирается по резкости."
               : "Резкость, глаза и смаз считаются в браузере. В модель уходят только уменьшенные копии кадров, прошедших отбор."}
@@ -593,9 +598,10 @@ async function modelConfigured(): Promise<boolean> {
 
 async function askBest(
   frames: Scored[],
+  eyesChecked: boolean,
   abortRef: { current: AbortController | null },
   stopRef: { current: boolean },
-): Promise<number | null> {
+): Promise<{ index: number; replaced: boolean } | null> {
   const payload: { sharpness: number; image: string }[] = [];
   for (const frame of frames) {
     if (stopRef.current) return null;
@@ -603,19 +609,39 @@ async function askBest(
     if (!image) return null;
     payload.push({ sharpness: frame.focus, image });
   }
+  if (stopRef.current) return null;
   const abort = new AbortController();
   abortRef.current = abort;
+  if (stopRef.current) {
+    abort.abort();
+    abortRef.current = null;
+    return null;
+  }
   try {
     const response = await fetch("/api/select", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ frames: payload }),
+      body: JSON.stringify({ frames: payload, eyesChecked }),
       signal: abort.signal,
     });
     if (!response.ok) return null;
-    const body = (await response.json()) as { picks?: unknown };
-    const pick = Array.isArray(body.picks) ? body.picks[0] : null;
-    return typeof pick === "number" && Number.isInteger(pick) && pick >= 0 && pick < frames.length ? pick : null;
+    const body = (await response.json()) as { picks?: unknown; requested?: unknown; adjusted?: unknown };
+    const requested = body.requested;
+    if (typeof requested !== "number" || !Number.isInteger(requested) || requested < 0 || requested >= frames.length) {
+      return null;
+    }
+    const corrected = Array.isArray(body.picks) ? body.picks[0] : null;
+    if (
+      body.adjusted === true &&
+      typeof corrected === "number" &&
+      Number.isInteger(corrected) &&
+      corrected >= 0 &&
+      corrected < frames.length &&
+      corrected !== requested
+    ) {
+      return { index: corrected, replaced: true };
+    }
+    return { index: requested, replaced: false };
   } catch {
     return null;
   } finally {
